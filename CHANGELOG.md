@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.16.10 — 01/12/2026
+- Fatura: quando a anterior foi paga só em parte, o que faltou entra na fatura atual; quando foi paga a mais (com o valor oficial do banco), o excesso vira crédito. A tela Faturas e o Conferir com o banco mostram esse saldo.
+- Para não inventar saldo, isso só vale depois que a anterior venceu e se houve algum pagamento reconhecido depois do fechamento dela.
+
 ## 1.16.9 — 01/12/2026
 - Topo da Visão geral: a conta agora aparece em lista, uma linha por parte (renda recebida, renda prevista, contas fixas pagas, contas que ainda vão cair, dia a dia e o resultado).
 - Renda automática e manual juntas: no modo automático dá para adicionar rendas que não caem nas contas conectadas (fixas) e entradas extras do mês.

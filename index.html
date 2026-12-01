@@ -3085,7 +3085,25 @@ function cardBills(card){
   const net = l => sum(l.filter(t => t.kind === 'out')) - sum(l.filter(t => t.kind === 'in'));
   const totalOf = k => net(inBill(k)) + projected(k).reduce((s, p) => s + p.value, 0);
   const official = k => (data?.bills?.[card.id] || []).find(b => ymOf(b.due) === k);
-  return { all, open, inBill, projected, totalOf, official, net };
+  // Saldo que passa de uma fatura para a seguinte: o que faltou pagar (pagamento parcial) entra na próxima;
+  // o que foi pago a mais vira crédito. Cuidados para não inventar saldo:
+  // - só depois que a anterior venceu; - só se houve algum pagamento depois do fechamento dela (sem pagamento
+  //   reconhecido não dá para saber se foi pago por outro meio, ex.: financiamento da fatura);
+  // - a 1ª fatura do histórico pode estar incompleta, então não passa saldo; crédito só com o valor oficial do banco.
+  const pays = allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored);
+  const minKey = all.reduce((m, t) => { const k = txBill(t, card); return k < m ? k : m; }, open);
+  const carryInto = (k, depth = 4) => {
+    const prev = addM(k, -1); if (depth <= 0 || k > open || prev <= minKey) return 0;
+    const pd = billDates(prev, card); if (daysUntil(pd.due) >= 0) return 0;
+    const off = official(prev), prevTotal = off ? off.total : totalOf(prev) + carryInto(prev, depth - 1);
+    const win = pays.filter(t => t.date > pd.close && t.date <= billDates(k, card).close);
+    if (!win.length) return 0;
+    const c = prevTotal - sum(win);
+    if (Math.abs(c) < 1 || (c < 0 && !off)) return 0;
+    return c;
+  };
+  const balanceOf = k => totalOf(k) + carryInto(k);
+  return { all, open, inBill, projected, totalOf, official, net, carryInto, balanceOf };
 }
 // A fatura para olhar agora: a fechada que ainda não venceu e não foi paga; se não houver, a aberta.
 function billNow(card){
@@ -3097,11 +3115,11 @@ function billNow(card){
     if (offNext.total > 0 && paid < offNext.total - 1) return { key: k, closed: true, amount: offNext.total - paid, total: offNext.total, due: offNext.due, close, official: true, B: B0 };
   }
   const B = cardBills(card), prev = addM(B.open, -1), pd = billDates(prev, card), od = billDates(B.open, card);
-  const off = B.official(prev), prevTotal = off ? off.total : B.totalOf(prev);
+  const off = B.official(prev), prevTotal = off ? off.total : B.balanceOf(prev);
   const paid = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > pd.close));
   if (daysUntil(pd.due) >= 0 && prevTotal > 0 && paid < prevTotal - 1)
     return { key: prev, closed: true, amount: prevTotal - paid, total: prevTotal, due: pd.due, close: pd.close, official: !!off, B };
-  return { key: B.open, closed: false, amount: B.totalOf(B.open), due: od.due, close: od.close, B };
+  return { key: B.open, closed: false, amount: B.balanceOf(B.open), carry: B.carryInto(B.open), due: od.due, close: od.close, B };
 }
 function viewFaturas(c){
   if (!c.cards.length) return panel('Faturas', '<p class="empty">Nenhum cartão de crédito conectado.</p>');
@@ -3109,14 +3127,15 @@ function viewFaturas(c){
   const open = billKeyFor(today(), card);
   if (ui.billCard !== card.id || !ui.billKey) { ui.billCard = card.id; ui.billKey = open; }
   const key = ui.billKey;
-  const { all, inBill, projected, totalOf } = cardBills(card);
+  const { all, inBill, projected, totalOf, balanceOf, carryInto } = cardBills(card);
   const keys = [...new Set(all.map(t => txBill(t, card)))].sort();
   const minKey = keys[0] || open, maxKey = addM(open, 11);
   const list = inBill(key).sort((a, b) => b.date.localeCompare(a.date));
   const proj = projected(key);
   const { close, due } = billDates(key, card);
   const status = key === open ? ['Fatura aberta', 'ok'] : key > open ? ['Fatura futura', ''] : ['Fatura fechada', 'warn'];
-  const total = totalOf(key), prevTotal = totalOf(addM(key, -1));
+  const carry = key <= open ? carryInto(key) : 0;
+  const total = totalOf(key) + carry, prevTotal = balanceOf(addM(key, -1));
   // Fatura aberta: compara com a anterior no mesmo ponto do ciclo (mesmo número de dias desde o fechamento).
   const dayAfter = d => { const [y, m, dd] = d.split('-').map(Number); return iso(new Date(y, m - 1, dd + 1)); };
   const plusDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return iso(new Date(y, m - 1, dd + n)); };
@@ -3148,6 +3167,7 @@ function viewFaturas(c){
     <span class="hero-val num">${money(total)}</span>
     <span class="hero-sub">${key > open ? 'Previsto até agora · ' : ''}Fecha em ${fullDate(close)} · vence em ${fullDate(due)}${official ? ` · valor do banco: ${money(official.total)}` : ''}</span>
     ${key === open && card.bankAt ? `<span class="hero-sub">Dados do banco de ${new Date(card.bankAt).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })}. Compras feitas depois disso entram na próxima atualização do Meu Pluggy.</span>` : ''}
+    ${carry ? `<span class="hero-sub">${carry > 0 ? `Inclui <b>${money(carry)}</b> que ficou da fatura de ${esc(mName(addM(key, -1)))} (pagamento parcial)` : `Já desconta <b>${money(-carry)}</b> de crédito da fatura de ${esc(mName(addM(key, -1)))}`}.</span>` : ''}
     ${projClose != null && projClose > total + 1 ? `<span class="hero-sub">No ritmo deste ciclo, deve fechar em torno de <b>${money0(projClose)}</b>.</span>` : ''}
     ${key <= open && cmpPrev > 0 ? `<span class="pill ${cmpCur > cmpPrev ? 'up' : 'down'}">${cmpCur > cmpPrev ? '▲' : '▼'} ${Math.abs(Math.round((cmpCur - cmpPrev) / cmpPrev * 100))}% ${cmpTxt}</span>` : ''}
     ${key === open && used != null ? `<div class="hero-bar"><span style="width:${Math.min(100, used / card.limit * 100).toFixed(1)}%"></span></div><span class="hero-sub">Limite: ${money(used)} usados de ${money(card.limit)} · disponível ${money(card.available)}</span>` : ''}
@@ -3168,8 +3188,8 @@ function viewFaturas(c){
       (proj.length ? `<p class="day"><span>Parcelas que vão entrar</span></p><ul class="rows">${projRows}</ul>` : '')
     : '<p class="empty">Nenhum lançamento nesta fatura.</p>';
   const next = Array.from({ length: 6 }, (_, i) => addM(open, i + 1)), maxNext = Math.max(1, ...next.map(totalOf));
-  const past = Array.from({ length: 6 }, (_, i) => addM(open, -(i + 1))).filter(k => k >= minKey), maxPast = Math.max(1, ...past.map(totalOf));
-  const billRow = (k, max = maxNext) => { const v = totalOf(k), off = (data?.bills?.[card.id] || []).find(b => ymOf(b.due) === k);
+  const past = Array.from({ length: 6 }, (_, i) => addM(open, -(i + 1))).filter(k => k >= minKey), maxPast = Math.max(1, ...past.map(balanceOf));
+  const billRow = (k, max = maxNext) => { const v = k <= open ? balanceOf(k) : totalOf(k), off = (data?.bills?.[card.id] || []).find(b => ymOf(b.due) === k);
     return `<li><button class="crow crow-btn" type="button" data-action="gobill" data-key="${k}"><span class="dot" style="background:${card.color}"></span><span class="nm">${esc(cap(mName(k)))} ${k.slice(0, 4)}</span><span class="am">${money(v)}</span>
       <span class="progress thin"><span style="width:${Math.min(100, v / max * 100).toFixed(1)}%;background:${card.color}"></span></span>
       <span class="ft"><span>vence ${shortDate(billDates(k, card).due)}</span><span>${off ? 'banco: ' + money(off.total) : k > open ? 'previsto' : ''}</span></span></button></li>`; };
@@ -3181,14 +3201,14 @@ function viewFaturas(c){
           <span class="progress thin"><span style="width:${(v / bc[0][1] * 100).toFixed(1)}%;background:${catColor(k)}"></span></span><span class="ft"><span>${Math.round(v / tot * 100)}% da fatura</span><span></span></span></li>`).join('')}</ul>`, { sub:'Onde foi o dinheiro desta fatura' }) : ''; })()}
       ${panel('Próximas faturas', `<ul class="rows">${next.map(billRow).join('')}</ul>`, { sub:'O que já está lançado mais as parcelas futuras' })}
       ${past.length ? panel('Faturas anteriores', `<ul class="rows">${past.map(k => billRow(k, maxPast)).join('')}</ul>`) : ''}
-      ${billCheck(card, key, close, due, list, proj)}
+      ${billCheck(card, key, close, due, list, proj, carry)}
     </div>
   </div>`;
   return h;
 }
 
 // Mostra lado a lado o que o banco mandou e como o app chegou no valor da fatura, para conferir com o app do banco.
-function billCheck(card, key, close, due, list, proj){
+function billCheck(card, key, close, due, list, proj, carry = 0){
   const offs = data?.bills?.[card.id] || [];
   const out = list.filter(t => t.kind === 'out');
   const aVista = out.filter(t => !(t.instT > 1)), parc = out.filter(t => t.instT > 1), est = list.filter(t => t.kind === 'in');
@@ -3213,6 +3233,7 @@ function billCheck(card, key, close, due, list, proj){
       ${row(`Parcelas lançadas (${parc.length})`, money(sum(parc)) + (moved ? `<br><small>${moved} com a data da compra, colocadas na fatura certa</small>` : ''))}
       ${proj.length ? row(`Parcelas previstas pelo app (${proj.length})`, money(proj.reduce((a, p) => a + p.value, 0))) : ''}
       ${est.length ? row(`Estornos e créditos (${est.length})`, '− ' + money(sum(est))) : ''}
+      ${carry ? row(carry > 0 ? 'Saldo que ficou da fatura anterior' : 'Crédito da fatura anterior', (carry > 0 ? '+ ' : '− ') + money(Math.abs(carry)) + `<br><small>fatura de ${esc(mName(addM(key, -1)))} menos os pagamentos feitos depois do fechamento</small>`) : ''}
       ${ign ? row('Marcadas para ignorar', `${ign} (continuam na fatura)`) : ''}
       ${(() => { const fin = allTx().filter(t => t.cardId === card.id && t.category === BILL_FIN && txBill(t, card) === key);
         return fin.length ? row(`Financiamento de fatura (${fin.length})`, `fora: ${money(sum(fin))}<br><small>o banco não cobra na fatura e não é gasto novo</small>`) : ''; })()}
