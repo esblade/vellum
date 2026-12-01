@@ -596,3 +596,15 @@ test('análises agrupam categorias parecidas; filtro de grupo em Transações', 
   assert.equal(plain(app.run(`byAna(spendIn(context(), curYM()))`))['Mercado'], 900);
   app.run(`prefs.groupCats = true`);
 });
+
+test('compra de mercado de valor parecido todo mês continua sendo dia a dia, não conta fixa', () => {
+  const tx = [];
+  for (let m = 1; m <= 4; m++) {
+    const mm = app.run(`addM(curYM(), -${m})`);
+    tx.push({ id: 'as' + m, cardId: 'c1', date: `${mm}-03`, desc: 'ASSAI ATACADISTA', category: 'Mercado', amount: 400 + m * 5, kind: 'out' });
+    tx.push({ id: 'nf' + m, cardId: 'c1', date: `${mm}-12`, desc: 'NETFLIX', category: 'Streaming', amount: 55.9, kind: 'out' });
+  }
+  setCard({ close: shift(10), due: shift(17) }, tx);
+  const rec = plain(app.run('recurring(context())')).map(r => r.desc);
+  assert.deepEqual(rec, ['NETFLIX']);
+});
