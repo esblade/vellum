@@ -453,3 +453,35 @@ test('Visão geral: parcela de empréstimo com vencimento entra nas contas fixas
   setLoans([loan('a', { first: app.run(`addM(curYM(), 1)`) })]);
   assert.deepEqual(split().loans, []);
 });
+
+test('renda prevista: só salário ou entrada fixa de verdade; Pix pequeno e cashback não contam', () => {
+  const tx = [], dayNext = Math.min(28, new Date().getDate() + 1), d2 = String(dayNext).padStart(2, '0');
+  for (let m = 1; m <= 3; m++) {
+    const mm = app.run(`addM(curYM(), -${m})`);
+    tx.push({ id: `pix${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida|Maisa Maria', category: 'Pix', amount: 150, kind: 'in' });
+    tx.push({ id: `cb${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'CASH AUTOMATICO Cashback Automático', category: 'Outros', amount: 0.4, kind: 'in' });
+    if (m <= 2) tx.push({ id: `tr${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida', category: 'Pix', amount: 5000, kind: 'in' });
+    if (m !== 2) tx.push({ id: `sal${m}`, cardId: 'b', acct: 'bank', catRaw: 'Salary', date: `${mm}-${d2}`, desc: 'SALARIO EMPRESA', category: 'Salário', amount: 6000, kind: 'in' });
+  }
+  setData(tx, { banks: [{ id: 'b', type: 'bank', name: 'Conta', balance: 0 }] });
+  const exp = plain(app.run('expectedIncome(curYM())'));
+  // Pix de 150 (pequeno), cashback (centavos) e a transferência que só caiu em 2 meses ficam de fora;
+  // o salário, que caiu em 2 dos 3 meses, entra.
+  assert.deepEqual(exp.map(x => x.desc), ['SALARIO EMPRESA']);
+});
+
+test('topo da Visão geral mostra a conta por extenso e separa renda recebida da prevista', () => {
+  const tx = [], dayNext = Math.min(28, new Date().getDate() + 1), d2 = String(dayNext).padStart(2, '0');
+  for (let m = 1; m <= 3; m++) {
+    const mm = app.run(`addM(curYM(), -${m})`);
+    tx.push({ id: `sal${m}`, cardId: 'b', acct: 'bank', catRaw: 'Salary', date: `${mm}-${d2}`, desc: 'SALARIO EMPRESA', category: 'Salário', amount: 5000, kind: 'in' });
+    tx.push({ id: `alu${m}`, cardId: 'b', acct: 'bank', date: `${mm}-${d2}`, desc: 'ALUGUEL', category: 'Aluguel', amount: 1200, kind: 'out' });
+  }
+  setData(tx, { banks: [{ id: 'b', type: 'bank', name: 'Conta', balance: 0 }] });
+  const html = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM())); })()`);
+  const txt = html.replace(/<[^>]+>/g, '');
+  assert.match(txt, /contando a renda prevista/);
+  assert.match(txt, /R\$\s?0 recebidos \+ R\$\s?5\.000 previstos/);
+  assert.match(txt, /contas fixas e parcelas R\$\s?1\.200/);   // o aluguel que ainda vai cair
+  assert.match(txt, /= R\$\s?3\.800/);                          // 5.000 − 1.200 − 0
+});
