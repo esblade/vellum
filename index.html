@@ -2971,8 +2971,8 @@ function viewRelatorios(c){
     spendLegend(items, showInc, avg ? `<span><i class="line" style="background:var(--muted)"></i>Média dos meses fechados: ${money0(avg)}</span>` : ''),
     { sub:`Últimos ${months.length} meses` });
 
-  // Comparativo: as maiores variações primeiro; o resto fica recolhido
-  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => Math.abs((b[y] || 0) - (a[y] || 0)) - Math.abs((b[x] || 0) - (a[x] || 0)));
+  // Comparativo: categorias de maior valor no mês primeiro (empate: maior no mês anterior); o resto fica recolhido
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (b[y] || 0) - (b[x] || 0) || (a[y] || 0) - (a[x] || 0));
   const ta = sum(prevList), tb = P.total;
   const row = (name, x, y, color, cat) => { const d = y - x; const p = x ? d / x * 100 : null;
     return `<tr><td><div class="nm">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${cat ? `<button class="plain-link" type="button" data-gocat="${esc(name)}">${esc(name)}</button>` : esc(name)}</div></td><td class="r">${money(x)}</td><td class="r">${money(y)}</td>
@@ -2982,8 +2982,8 @@ function viewRelatorios(c){
   h += panel('Comparativo com o mês anterior', keys.length ? `<div class="tbl-wrap"><table class="tbl">${head}<tbody>${topK.map(k => row(k, a[k] || 0, b[k] || 0, catColor(k), true)).join('')}</tbody>
     ${restK.length ? `<tbody class="more" ${ui.cmpAll ? '' : 'hidden'}>${restK.map(k => row(k, a[k] || 0, b[k] || 0, catColor(k), true)).join('')}</tbody>` : ''}
     <tfoot>${row('Total', ta, tb)}</tfoot></table></div>
-    ${restK.length ? `<button class="link" type="button" data-action="cmpall" style="margin-top:8px">${ui.cmpAll ? 'Mostrar só as maiores variações' : `Ver as outras ${restK.length} categorias`}</button>` : ''}` : '<p class="empty">Sem gastos nestes dois meses.</p>',
-    { sub: partial ? `O mês ainda não acabou: compara com os mesmos ${P.day} dias de ${prevName}. As maiores variações primeiro.` : `${cap(mName(ym))} contra ${prevName}, as maiores variações primeiro` });
+    ${restK.length ? `<button class="link" type="button" data-action="cmpall" style="margin-top:8px">${ui.cmpAll ? 'Mostrar só as maiores' : `Ver as outras ${restK.length} categorias`}</button>` : ''}` : '<p class="empty">Sem gastos nestes dois meses.</p>',
+    { sub: partial ? `O mês ainda não acabou: compara com os mesmos ${P.day} dias de ${prevName}. Ordenado pelo valor deste mês.` : `${cap(mName(ym))} contra ${prevName}, ordenado pelo valor deste mês` });
 
   // Onde o dinheiro foi (dia a dia), dias da semana, por cartão e histórico de faturas
   const parts = []; let cardPanel = '';
