@@ -2,6 +2,9 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.17.1 — 01/12/2026
+- Corrigido: a lista de opções dentro de uma janela (ex.: categoria de um lançamento) não rolava com o mouse nem pela barra de rolagem.
+
 ## 1.17.0 — 01/12/2026
 - Categorias parecidas agrupadas nas análises (Alimentação, Transporte, Moradia, Saúde, Compras, Lazer e viagens, Assinaturas e serviços, Educação, Impostos, tarifas e juros, Pix e transferências, Empréstimos). Cada grupo mostra as categorias de dentro com o valor de cada uma.
 - Vale para "Para onde foi o dinheiro", Relatórios (resumo, "Para onde vai a renda" e comparativo) e Ano. O botão "Ver categorias" volta para a lista detalhada.

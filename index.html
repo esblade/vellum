@@ -4025,7 +4025,7 @@ function selPop(){
   const p = document.createElement('div');
   p.className = 'selpop'; p.setAttribute('role', 'listbox'); p.id = 'selpop';
   if ('popover' in HTMLElement.prototype) p.popover = 'manual';   // fica por cima até de janelas abertas
-  p.addEventListener('mousedown', e => e.preventDefault());       // o foco fica no select
+  p.addEventListener('mousedown', e => { if (e.target !== p) e.preventDefault(); });   // o foco fica no select; na barra de rolagem, deixa arrastar
   p.addEventListener('click', e => { const o = e.target.closest('[data-i]'); if (o && !o.hasAttribute('aria-disabled')) pickSel(+o.dataset.i); });
   p.addEventListener('mousemove', e => { const o = e.target.closest('[data-i]'); if (o && !o.hasAttribute('aria-disabled') && +o.dataset.i !== selUI.act) activeSel(+o.dataset.i, false); });
   document.body.appendChild(p);
@@ -4033,6 +4033,9 @@ function selPop(){
 }
 function openSel(s){
   const p = selPop(), opts = [...s.options];
+  // Com uma janela aberta, o que fica fora dela não recebe rolagem nem clique: a lista vai para dentro da janela.
+  const host = s.closest('dialog[open]') || document.body;
+  if (p.parentNode !== host) { if (p.matches?.(':popover-open')) p.hidePopover(); host.appendChild(p); }
   selUI.sel = s;
   selUI.items = opts.map((o, i) => i).filter(i => !opts[i].disabled && !opts[i].hidden);
   let html = '', group = null;
