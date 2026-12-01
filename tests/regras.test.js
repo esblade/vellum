@@ -570,8 +570,29 @@ test('Relatórios: comparativo ordenado pelo valor do mês', () => {
     { id: 'c', cardId: 'c1', date: d, desc: 'Farmácia', category: 'Farmácia', amount: 300, kind: 'out' },
     { id: 'x', cardId: 'c1', date: `${prevM}-01`, desc: 'Uber', category: 'Transporte por app', amount: 2000, kind: 'out' }
   ]);
+  app.run(`prefs.groupCats = false`);
   const html = app.run(`viewRelatorios(context())`);
   const body = html.slice(html.indexOf('Comparativo com o mês anterior'));
   const order = [...body.matchAll(/data-gocat="([^"]+)"/g)].map(m => m[1]).slice(0, 3);
   assert.deepEqual(order, ['Mercado', 'Farmácia', 'Transporte por app']);   // 900, 300, 50 (e não pela maior variação)
+  app.run(`prefs.groupCats = true`);
+});
+
+test('análises agrupam categorias parecidas; filtro de grupo em Transações', () => {
+  const d = shift(0);
+  setCard({ close: shift(10), due: shift(17) }, [
+    { id: 'a', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 900, kind: 'out' },
+    { id: 'b', cardId: 'c1', date: d, desc: 'iFood', category: 'Delivery', amount: 100, kind: 'out' },
+    { id: 'c', cardId: 'c1', date: d, desc: 'Posto', category: 'Combustível', amount: 200, kind: 'out' },
+    { id: 'e', cardId: 'c1', date: d, desc: 'Uber', category: 'Transporte por app', amount: 50, kind: 'out' },
+    { id: 'x', cardId: 'c1', date: d, desc: 'Minha cat', category: 'Coisas do João', amount: 30, kind: 'out' }
+  ]);
+  app.run(`prefs.groupCats = true`);
+  const g = plain(app.run(`byAna(spendIn(context(), curYM()))`));
+  assert.deepEqual(g, { 'Alimentação': 1000, 'Transporte': 250, 'Coisas do João': 30 });   // categoria própria fica sozinha
+  app.run(`ui.cat = 'g:Alimentação'; ui.q = ''; ui.kind = 'all'`);
+  assert.deepEqual(plain(app.run(`filteredTx(context()).map(t => t.id)`)).sort(), ['a', 'b']);
+  app.run(`prefs.groupCats = false; ui.cat = 'all'`);
+  assert.equal(plain(app.run(`byAna(spendIn(context(), curYM()))`))['Mercado'], 900);
+  app.run(`prefs.groupCats = true`);
 });
