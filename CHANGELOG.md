@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.18.2 — 01/12/2026
+- Visão geral: saiu o quadro Próximos vencimentos (continua em Parcelas e assinaturas). "Para onde foi o dinheiro" ocupa a largura toda, em duas colunas, e a Atenção vira uma faixa acima dele, só quando há aviso.
+- Avisos de fatura fechada e parcela de empréstimo que vencem nos próximos dias voltam para a Atenção.
+
 ## 1.18.1 — 01/12/2026
 - Visão geral: os cartões voltaram a aparecer com o visual, em tamanho menor, ao lado da fatura, do vencimento e do limite.
 - Topo e quadros mais compactos (letras e espaçamentos menores).
