@@ -553,6 +553,10 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-total{border-top:1px solid rgba(255,255,255,.18);margin-top:4px;padding-top:8px;font-weight:700;color:#fff}
 .hf-total b{font-size:1rem}
 
+/* Grupos de categorias */
+.crow .ft.subs{font-size:.74rem;opacity:.85}
+.subs-t{display:block;font-size:.74rem;color:var(--muted);font-weight:500;margin-top:2px}
+
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
 .banner.err{background:var(--danger-soft)}
@@ -2074,6 +2078,35 @@ function context(){
 }
 const spendIn = (c, ym) => c.spend.filter(t => t.cm === ym);
 function byCat(list){ const o = {}; for (const t of list) o[t.category] = (o[t.category] || 0) + t.amount; return o; }
+// Grupos de categorias para as análises ficarem mais simples. Categoria que não está em nenhum grupo
+// (ex.: uma que você criou) aparece sozinha, com o próprio nome.
+const CAT_GROUPS = {
+  'Alimentação': ['Mercado', 'Restaurantes', 'Delivery', 'Alimentação'],
+  'Transporte': ['Transporte', 'Transporte por app', 'Transporte público', 'Combustível', 'Estacionamento', 'Pedágio', 'Manutenção do veículo', 'IPVA e taxas', 'Multas', 'Aluguel de carro', 'Bicicleta', 'Automóvel'],
+  'Moradia': ['Moradia', 'Aluguel', 'Contas da casa', 'Condomínio', 'Telefone e internet', 'TV por assinatura', 'Casa', 'Contas'],
+  'Saúde': ['Saúde', 'Farmácia', 'Dentista', 'Ótica', 'Clínicas e exames', 'Plano de saúde', 'Academia', 'Bem-estar', 'Esportes'],
+  'Compras': ['Compras', 'Compras online', 'Roupas', 'Eletrônicos', 'Livraria', 'Artigos esportivos', 'Papelaria', 'Crianças', 'Pet', 'Presentes'],
+  'Lazer e viagens': ['Lazer', 'Ingressos', 'Cinema e shows', 'Eventos', 'Passeios', 'Jogos', 'Viagem', 'Hospedagem', 'Passagens aéreas', 'Passagens de ônibus', 'Milhas', 'Apostas'],
+  'Assinaturas e serviços': ['Streaming', 'Serviços digitais', 'Serviços'],
+  'Educação': ['Educação', 'Cursos online', 'Faculdade', 'Escola'],
+  'Impostos, tarifas e juros': ['Impostos', 'IOF', 'Tarifas bancárias', 'Tarifas do cartão', 'Juros e multas', 'Seguros'],
+  'Pix e transferências': ['Pix', 'Transferências', 'Doações'],
+  'Empréstimos': ['Empréstimos e financiamentos', 'Financiamento', 'Empréstimo']
+};
+const GROUP_OF = {}; for (const [g, l] of Object.entries(CAT_GROUPS)) for (const c of l) GROUP_OF[c] = g;
+const groupOf = c => GROUP_OF[c] || c;
+const grouped = () => prefs.groupCats !== false;
+const anaKey = c => grouped() ? groupOf(c) : c;
+// Soma para as análises: por grupo (padrão) ou por categoria.
+function byAna(list){ const o = {}; for (const t of list) { const k = anaKey(t.category); o[k] = (o[k] || 0) + t.amount; } return o; }
+// As categorias de um grupo, com o valor de cada uma (para mostrar dentro do grupo).
+const subsOf = (list, g) => Object.entries(byCat(list.filter(t => groupOf(t.category) === g))).sort((a, b) => b[1] - a[1]);
+const subsTxt = (list, g) => { const l = subsOf(list, g); return grouped() && l.length > 1 ? l.slice(0, 3).map(([k, v]) => `${esc(k)} ${money0(v)}`).join(' · ') + (l.length > 3 ? ' …' : '') : ''; };
+// Valor para ir às Transações: grupo vira "g:Nome".
+const goCat = k => grouped() && CAT_GROUPS[k] ? 'g:' + k : k;
+// Meta do grupo = soma das metas das categorias dele.
+const budOf = k => grouped() && CAT_GROUPS[k] ? CAT_GROUPS[k].reduce((s, c) => s + (db.budgets[c] || 0), 0) || (db.budgets[k] || 0) : db.budgets[k];
+const groupToggle = () => `<button class="link" type="button" data-action="groupcats">${grouped() ? 'Ver categorias' : 'Agrupar categorias'}</button>`;
 function allCategories(){
   const s = new Set([...BASE_CATS, ...Object.values(CAT), ...(db.cats?.custom || []), ...Object.keys(db.budgets), ...Object.values(db.rules)].map(renamedCat));
   for (const t of allTx()) s.add(t.category);
@@ -2480,22 +2513,22 @@ function viewInicio(c){
     { sub: P.isCur ? `Quanto já saiu, dia a dia. A linha tracejada mostra onde o mês deve fechar${useFree ? ' e a verde, a sua renda' : ''}.` : 'Gasto acumulado dia a dia, comparado com o mês anterior' });
 
   // Para onde foi o dia a dia (sem contas fixas e parcelas)
-  const catNow = byCat(S.variable), catPrev = byCat(sameP(Sp.variable));
+  const catNow = byAna(S.variable), catPrev = byAna(sameP(Sp.variable));
   const sorted = Object.entries(catNow).sort((a, b) => b[1] - a[1]);
   const cats = sorted.slice(0, 6), rest = sorted.slice(6), restTotal = rest.reduce((s, [, v]) => s + v, 0);
   const maxCat = cats[0]?.[1] || 1;
   const catHtml = cats.length ? `<ul class="rows">${cats.map(([k, v]) => {
-    const b = db.budgets[k], pv = catPrev[k] || 0, d = pv ? (v - pv) / pv * 100 : null;
-    return `<li><button class="crow crow-btn" type="button" data-gocat="${esc(k)}" title="Ver as compras de ${esc(k)}"><span class="dot" style="background:${catColor(k)}"></span><span class="nm">${esc(k)}</span><span class="am">${money(v)} ${ic('right', 'i chev')}</span>
+    const b = budOf(k), pv = catPrev[k] || 0, d = pv ? (v - pv) / pv * 100 : null, subs = subsTxt(S.variable, k);
+    return `<li><button class="crow crow-btn" type="button" data-gocat="${esc(goCat(k))}" title="Ver as compras de ${esc(k)}"><span class="dot" style="background:${catColor(k)}"></span><span class="nm">${esc(k)}</span><span class="am">${money(v)} ${ic('right', 'i chev')}</span>
       ${b ? budBar(v, b, P) : `<span class="progress thin"><span style="width:${(v / maxCat * 100).toFixed(1)}%;background:${catColor(k)}"></span></span>`}
-      <span class="ft"><span>${b ? `meta ${money0(b)} · ${Math.round(v / b * 100)}%` : `${Math.round(v / (S.varTotal || 1) * 100)}% do dia a dia`}</span><span>${d == null ? '' : `<span class="delta ${d > 0.5 ? 'bad' : d < -0.5 ? 'good' : ''}">${pctTxt(d)}</span> vs ${esc(prevName)}`}</span></span></button></li>`;
-  }).join('')}${rest.length ? `<li class="crow"><span class="dot" style="background:var(--line)"></span><span class="nm muted">Outras ${rest.length} categorias</span><span class="am">${money(restTotal)}</span></li>` : ''}</ul>` : `<p class="empty">Nenhum gasto do dia a dia neste mês.</p>`;
+      <span class="ft"><span>${b ? `meta ${money0(b)} · ${Math.round(v / b * 100)}%` : `${Math.round(v / (S.varTotal || 1) * 100)}% do dia a dia`}</span><span>${d == null ? '' : `<span class="delta ${d > 0.5 ? 'bad' : d < -0.5 ? 'good' : ''}">${pctTxt(d)}</span> vs ${esc(prevName)}`}</span></span>${subs ? `<span class="ft subs"><span>${subs}</span></span>` : ''}</button></li>`;
+  }).join('')}${rest.length ? `<li class="crow"><span class="dot" style="background:var(--line)"></span><span class="nm muted">Outros ${rest.length} ${grouped() ? 'grupos' : 'categorias'}</span><span class="am">${money(restTotal)}</span></li>` : ''}</ul>` : `<p class="empty">Nenhum gasto do dia a dia neste mês.</p>`;
   const al = alerts(c, P, catAll, useFree);
   const due = upcoming(c, S);
   const dueHtml = due.length ? `<ul class="rows">${due.map(x => `<li class="crow"><span class="dot" style="background:${x.color}"></span><span class="nm">${esc(x.desc)}</span><span class="am">${x.approx ? '~' : ''}${money(x.amount)}</span>
       <span class="ft"><span>${esc(x.when)}</span><span>${esc(x.kind)}</span></span></li>`).join('')}</ul>` : '<p class="empty">Nada para vencer nos próximos dias.</p>';
   h += `<div class="grid2">
-    ${panel('Para onde foi o dinheiro', catHtml, { sub: `Dia a dia, sem contas fixas e parcelas${P.isCur ? ` · comparado com o mesmo período de ${esc(prevName)}` : ''}`, action:'<a class="link" href="#/orcamento">Orçamento</a>' })}
+    ${panel('Para onde foi o dinheiro', catHtml, { sub: `Dia a dia, sem contas fixas e parcelas${P.isCur ? ` · comparado com o mesmo período de ${esc(prevName)}` : ''}`, action: groupToggle() })}
     <div class="stack">
       ${al.length ? panel('Atenção', `<ul class="alerts">${al.map(a => `<li class="${a.level}"><span class="dot" style="background:var(--${a.level === 'info' ? 'accent' : a.level})"></span><span>${a.html}</span></li>`).join('')}</ul>`) : ''}
       ${panel('Próximos vencimentos', dueHtml, { sub:'Contas fixas, faturas e parcelas', action:'<a class="link" href="#/compromissos">Ver todos</a>' })}
@@ -2694,7 +2727,7 @@ function alerts(c, P, catNow, heroSaysIt = false){
 function filteredTx(c){
   const q = normDesc(ui.q), fx = fixedOf(c);
   return c.T.filter(t => t.cm === ui.month)
-    .filter(t => ui.cat === 'all' || t.category === ui.cat)
+    .filter(t => ui.cat === 'all' || (ui.cat.startsWith('g:') ? groupOf(t.category) === ui.cat.slice(2) : t.category === ui.cat))
     .filter(t => ui.kind === 'all' ? true : ui.kind === 'spend' ? (t.kind === 'out' && !t.isPayment) :
       ui.kind === 'day' ? ((isSpend(t) || isRefund(t)) && !fx(t)) : ui.kind === 'fixed' ? ((isSpend(t) || isRefund(t)) && fx(t)) : ui.kind === 'in' ? (t.kind === 'in' && !t.isPayment) : ui.kind === 'inst' ? t.instT > 1 : t.isPayment)
     .filter(t => !q || t.key.includes(q) || normDesc(t.category).includes(q) || normDesc(t.note).includes(q))
@@ -2714,12 +2747,13 @@ function txListHtml(c){
 }
 function viewTransacoes(c){
   const cats = [...new Set(c.T.filter(t => t.cm === ui.month).map(t => t.category))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  if (ui.cat !== 'all' && !cats.includes(ui.cat)) cats.push(ui.cat);
+  if (ui.cat !== 'all' && !ui.cat.startsWith('g:') && !cats.includes(ui.cat)) cats.push(ui.cat);
+  const groupsHere = [...new Set(c.T.filter(t => t.cm === ui.month).map(t => groupOf(t.category)))].filter(g => CAT_GROUPS[g]).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const kinds = [['spend','Gastos'],['day','Dia a dia'],['fixed','Contas fixas e parcelas'],['in','Estornos e créditos'],['inst','Parceladas'],['pay','Pagamentos de fatura'],['all','Tudo']];
   return `<section class="panel">
     <div class="toolbar" style="margin-bottom:14px">
       <label class="search grow">${ic('search')}<span class="sr">Buscar</span><input type="search" data-filter="q" placeholder="Buscar por descrição, categoria ou nota" value="${esc(ui.q)}"></label>
-      <label><span class="sr">Categoria</span><select data-filter="cat"><option value="all">Todas as categorias</option>${cats.map(k => `<option ${k === ui.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
+      <label><span class="sr">Categoria</span><select data-filter="cat"><option value="all">Todas as categorias</option>${groupsHere.length ? `<optgroup label="Grupos">${groupsHere.map(g => `<option value="g:${esc(g)}" ${'g:' + g === ui.cat ? 'selected' : ''}>${esc(g)} (grupo)</option>`).join('')}</optgroup><optgroup label="Categorias">` : ''}${cats.map(k => `<option ${k === ui.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}${groupsHere.length ? '</optgroup>' : ''}</select></label>
       <label><span class="sr">Tipo</span><select data-filter="kind">${kinds.map(([k, t]) => `<option value="${k}" ${k === ui.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       ${ui.cat !== 'all' || ui.q ? '<button class="link" type="button" data-action="clearf">Limpar filtros</button>' : ''}
       <button class="btn ghost" type="button" data-action="cats">Categorias</button>
@@ -2930,14 +2964,14 @@ function viewRelatorios(c){
   const full = months.filter(m => m !== curYM()), avg = full.length ? full.reduce((s, m) => s + sum(spendIn(c, m)), 0) / full.length : 0;
   const showInc = ui.card === 'all' && months.some(m => incomeFor(m).set);
   const prevList = partial ? spendIn(c, prev).filter(t => P.dayOf(t) <= P.day) : spendIn(c, prev);
-  const a = byCat(prevList), b = byCat(P.cur);
+  const a = byAna(prevList), b = byAna(P.cur);
   const prevName = mName(prev);
 
   let h = `<div class="print-head">Vellum · Relatório de ${esc(mName(ym))} de ${ym.slice(0, 4)} · gerado em ${fullDate(today())}</div>
   <div class="year-bar">${repTabs('mes')}<button class="btn ghost" type="button" data-action="print">${ic('print')}Baixar PDF</button></div>`;
 
   // Resumo em frases
-  const varA = byCat(prevList.filter(t => !fixedTest(t))), varB = byCat(S.variable);
+  const varA = byAna(prevList.filter(t => !fixedTest(t))), varB = byAna(S.variable);
   const diffs = [...new Set([...Object.keys(varA), ...Object.keys(varB)])].map(k => ({ k, d: (varB[k] || 0) - (varA[k] || 0) })).filter(x => Math.abs(x.d) >= 50);
   const ups = diffs.filter(x => x.d > 0).sort((x, y) => y.d - x.d).slice(0, 2), downs = diffs.filter(x => x.d < 0).sort((x, y) => x.d - y.d).slice(0, 1);
   const merchAll = {}; for (const t of S.variable.filter(x => !x.refund)) { const m = merchAll[t.key] ||= { desc: t.desc, v: 0, n: 0 }; m.v += t.amount; m.n++; }
@@ -2975,21 +3009,21 @@ function viewRelatorios(c){
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (b[y] || 0) - (b[x] || 0) || (a[y] || 0) - (a[x] || 0));
   const ta = sum(prevList), tb = P.total;
   const row = (name, x, y, color, cat) => { const d = y - x; const p = x ? d / x * 100 : null;
-    return `<tr><td><div class="nm">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${cat ? `<button class="plain-link" type="button" data-gocat="${esc(name)}">${esc(name)}</button>` : esc(name)}</div></td><td class="r">${money(x)}</td><td class="r">${money(y)}</td>
+    return `<tr><td><div class="nm">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${cat ? `<button class="plain-link" type="button" data-gocat="${esc(goCat(name))}">${esc(name)}</button>${subsTxt(P.cur, name) ? `<small class="subs-t">${subsTxt(P.cur, name)}</small>` : ''}` : esc(name)}</div></td><td class="r">${money(x)}</td><td class="r">${money(y)}</td>
       <td class="r"><span class="delta ${d > 0.5 ? 'bad' : d < -0.5 ? 'good' : ''}">${d > 0 ? '+' : d < 0 ? '−' : ''}${money(Math.abs(d))}</span></td><td class="r">${p == null ? '<span class="muted">novo</span>' : `<span class="delta ${p > 0.5 ? 'bad' : p < -0.5 ? 'good' : ''}">${pctTxt(p)}</span>`}</td></tr>`; };
-  const head = `<thead><tr><th>Categoria</th><th class="r">${esc(cap(prevName))}${partial ? ` até dia ${P.day}` : ''}</th><th class="r">${esc(cap(mName(ym)))}${partial ? ' até agora' : ''}</th><th class="r">Diferença</th><th class="r">%</th></tr></thead>`;
+  const head = `<thead><tr><th>${grouped() ? 'Grupo' : 'Categoria'}</th><th class="r">${esc(cap(prevName))}${partial ? ` até dia ${P.day}` : ''}</th><th class="r">${esc(cap(mName(ym)))}${partial ? ' até agora' : ''}</th><th class="r">Diferença</th><th class="r">%</th></tr></thead>`;
   const topK = keys.slice(0, 6), restK = keys.slice(6);
   h += panel('Comparativo com o mês anterior', keys.length ? `<div class="tbl-wrap"><table class="tbl">${head}<tbody>${topK.map(k => row(k, a[k] || 0, b[k] || 0, catColor(k), true)).join('')}</tbody>
     ${restK.length ? `<tbody class="more" ${ui.cmpAll ? '' : 'hidden'}>${restK.map(k => row(k, a[k] || 0, b[k] || 0, catColor(k), true)).join('')}</tbody>` : ''}
     <tfoot>${row('Total', ta, tb)}</tfoot></table></div>
-    ${restK.length ? `<button class="link" type="button" data-action="cmpall" style="margin-top:8px">${ui.cmpAll ? 'Mostrar só as maiores' : `Ver as outras ${restK.length} categorias`}</button>` : ''}` : '<p class="empty">Sem gastos nestes dois meses.</p>',
-    { sub: partial ? `O mês ainda não acabou: compara com os mesmos ${P.day} dias de ${prevName}. Ordenado pelo valor deste mês.` : `${cap(mName(ym))} contra ${prevName}, ordenado pelo valor deste mês` });
+    ${restK.length ? `<button class="link" type="button" data-action="cmpall" style="margin-top:8px">${ui.cmpAll ? 'Mostrar só as maiores' : `Ver ${grouped() ? 'os outros' : 'as outras'} ${restK.length} ${grouped() ? 'grupos' : 'categorias'}`}</button>` : ''}` : '<p class="empty">Sem gastos nestes dois meses.</p>',
+    { sub: partial ? `O mês ainda não acabou: compara com os mesmos ${P.day} dias de ${prevName}. Ordenado pelo valor deste mês.` : `${cap(mName(ym))} contra ${prevName}, ordenado pelo valor deste mês`, action: groupToggle() });
 
   // Onde o dinheiro foi (dia a dia), dias da semana, por cartão e histórico de faturas
   const parts = []; let cardPanel = '';
   if (c.accounts.length > 1 && ui.card === 'all') {
     const rows = [...c.accounts, ...(db.manual.length ? [c.cardById.manual] : [])].map(card => row(card.name, sum(prevList.filter(t => t.cardId === card.id)), sum(P.cur.filter(t => t.cardId === card.id)), card.color)).join('');
-    cardPanel = panel(c.banks.length ? 'Por cartão e conta' : 'Por cartão', `<div class="tbl-wrap"><table class="tbl">${head.replace('Categoria', 'Cartão')}<tbody>${rows}</tbody></table></div>`);
+    cardPanel = panel(c.banks.length ? 'Por cartão e conta' : 'Por cartão', `<div class="tbl-wrap"><table class="tbl">${head.replace(grouped() ? 'Grupo' : 'Categoria', 'Cartão')}<tbody>${rows}</tbody></table></div>`);
   }
   const daySpend = S.variable.filter(t => !t.refund);
   const merch = {};
@@ -3397,13 +3431,13 @@ function viewAno(c){
     <tfoot><tr><td>Total</td>${showInc ? `<td class="r">${money(tInc)}</td>` : ''}<td class="r">${money(tSp)}</td>${showInc ? `<td class="r">${money(tInc - tSp)}</td><td class="r">${tInc ? Math.round(tSp / tInc * 100) + '%' : '—'}</td>` : ''}</tr></tfoot></table></div>`,
     { sub:`Gastos${showInc ? ' e renda' : ''} de cada mês de ${y}` });
   const yearSpend = c.spend.filter(t => t.cm.startsWith(y + '-'));
-  const cats = Object.entries(byCat(yearSpend)).sort((a, b) => b[1] - a[1]);
+  const cats = Object.entries(byAna(yearSpend)).sort((a, b) => b[1] - a[1]);
   const maxC = cats[0]?.[1] || 1;
   const merch = {};
   for (const t of yearSpend.filter(x => !x.refund)) { const m = merch[t.key] ||= { desc: t.desc, v: 0, n: 0, category: t.category }; m.v += t.amount; m.n++; }
   const top = Object.values(merch).sort((a, b) => b.v - a.v).slice(0, 10);
   h += `<div class="grid2 even">
-    ${panel('Categorias no ano', cats.length ? `<ul class="rows">${cats.slice(0, 12).map(([k, v]) => `<li class="crow"><span class="dot" style="background:${catColor(k)}"></span><span class="nm">${esc(k)}</span><span class="am">${money(v)}</span>
+    ${panel(grouped() ? 'Grupos no ano' : 'Categorias no ano', cats.length ? `<ul class="rows">${cats.slice(0, 12).map(([k, v]) => `<li class="crow"><span class="dot" style="background:${catColor(k)}"></span><span class="nm">${esc(k)}</span><span class="am">${money(v)}</span>
       <span class="progress thin"><span style="width:${(v / maxC * 100).toFixed(1)}%;background:${catColor(k)}"></span></span>
       <span class="ft"><span>${Math.round(v / (tSp || 1) * 100)}% do ano</span><span>média ${money0(v / Math.max(1, withData.length))}/mês</span></span></li>`).join('')}</ul>` : '<p class="empty">Sem gastos neste ano.</p>')}
     ${panel('Onde você mais gastou no ano', top.length ? `<ul class="rows">${top.map((m, i) => `<li class="crow rank"><span class="rank-n">${i + 1}</span><span class="nm">${esc(m.desc)}</span><span class="am">${money(m.v)}</span><span class="ft"><span>${esc(m.category)}</span><span>${plural(m.n, 'compra', 'compras')}</span></span></li>`).join('')}</ul>` : '<p class="empty">Sem gastos neste ano.</p>')}
@@ -3916,6 +3950,7 @@ document.addEventListener('click', e => {
   else if (a === 'onbgo') { setOnb(+b.dataset.step); if (ui.view !== 'tutorial') location.hash = '#/tutorial'; }
   else if (a === 'rank') { ui.rank = b.dataset.rank; render(); }
   else if (a === 'cmpall') { ui.cmpAll = !ui.cmpAll; render(); }
+  else if (a === 'groupcats') { prefs.groupCats = !grouped(); store.set(K.prefs, prefs); render(); }
   else if (a === 'clearf') { ui.cat = 'all'; ui.q = ''; render(); }
   else if (a === 'sync') sync();
   else if (a === 'prevm') { ui.month = addM(ui.month, -1); render(); }
