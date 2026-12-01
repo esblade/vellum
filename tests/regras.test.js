@@ -497,3 +497,29 @@ test('renda automática soma também as rendas de fora das contas e as entradas 
   assert.equal(i.extras, 300);
   assert.equal(i.received, 6100);          // a renda fixa do modo manual não entra no automático
 });
+
+test("Sam's: pagamento parcial da fatura anterior passa o resto para a atual", () => {
+  // a anterior fechou há 20 dias e venceu há 12; a atual está aberta
+  const card = { close: shift(-20), due: shift(-12) };
+  const base = [
+    { id: 'pp', cardId: 'c1', date: shift(-60), desc: 'Compra antiga', category: 'Compras', amount: 200, kind: 'out' },   // fatura antes da anterior
+    { id: 'p1', cardId: 'c1', date: shift(-30), desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' },        // fatura anterior: 1.000
+    { id: 'a1', cardId: 'c1', date: shift(-2), desc: 'Padaria', category: 'Alimentação', amount: 78.11, kind: 'out' }      // fatura atual: 78,11
+  ];
+  const amount = () => Math.round(billNow().amount * 100) / 100;
+  // pagou só 611,75 da anterior: sobram 388,25, que entram na atual (78,11 + 388,25 = 466,36)
+  setCard(card, [...base, { id: 'pg', cardId: 'c1', date: shift(-12), desc: 'Pagamento recebido', category: 'Pix', amount: 611.75, kind: 'in' }]);
+  assert.equal(amount(), 466.36);
+  // pagou tudo: só os lançamentos da atual
+  setCard(card, [...base, { id: 'pg', cardId: 'c1', date: shift(-12), desc: 'Pagamento recebido', category: 'Pix', amount: 1000, kind: 'in' }]);
+  assert.equal(amount(), 78.11);
+  // nenhum pagamento reconhecido: não inventa saldo (pode ter sido pago por outro meio)
+  setCard(card, base);
+  assert.equal(amount(), 78.11);
+  // pagou a mais: sem o valor oficial do banco, não vira crédito; com o valor oficial, vira
+  const over = [...base, { id: 'pg', cardId: 'c1', date: shift(-12), desc: 'Pagamento recebido', category: 'Pix', amount: 1050, kind: 'in' }];
+  setCard(card, over);
+  assert.equal(amount(), 78.11);
+  setCard(card, over, [{ id: 'b0', due: shift(-12), total: 1000, min: 100 }]);
+  assert.equal(amount(), 28.11);
+});
