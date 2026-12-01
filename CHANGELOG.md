@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.16.8 — 01/12/2026
+- Renda prevista mais rigorosa: salário (caiu em 2 dos últimos 3 meses) e outras entradas só se caíram nos 3 últimos meses, com quase o mesmo valor e a partir de R$ 500. Pix pequeno, cashback, rendimento e estorno não viram previsão.
+- Topo da Visão geral mostra a conta por extenso (renda recebida + prevista − contas fixas e parcelas − dia a dia) e avisa quando está contando renda prevista.
+
 ## 1.16.7 — 23/11/2026
 - Visão geral: "Ver o que entrou" nos quadros Dia a dia e Contas fixas e parcelas abre a lista desses lançamentos.
 - Transações: novos filtros "Dia a dia" e "Contas fixas e parcelas".

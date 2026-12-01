@@ -1987,6 +1987,10 @@ const incKey = t => t.key.replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
 // (variação de até 25%), e cujo dia costumeiro ainda não passou. Apostas e entradas marcadas como
 // "não esperar" ficam de fora.
 const GAMBLING_RAW = new Set(['Gambling', 'Lottery', 'Online bet']);
+const SALARY_RAW = new Set(['Salary', 'Retirement', 'Government aid', 'Entrepreneurial activities']);
+const looksSalary = t => SALARY_RAW.has(t.catRaw) || /\b(salario|folha|pro labore|prolabore|aposentadoria|inss|beneficio|vencimentos|proventos|ferias|decimo terceiro|adiantamento salarial)\b/.test(t.key);
+// Cashback, rendimento, estorno e créditos de centavos nunca viram renda prevista.
+const looksSmallCredit = t => t.amount < 1 || /\b(cashback|cash back|rendimento|rendimentos|juros|estorno|reembolso|devolucao)\b/.test(t.key);
 const looksGambling = t => GAMBLING_RAW.has(t.catRaw) || /\b(bet|bets|aposta|apostas|cassino|casino|gaming|loteria|blaze|betano|pixbet|sportingbet|esporte da sorte|estrela bet)\b/.test(t.key);
 const cleanDesc = d => { const p = String(d || '').split('|').map(x => x.trim()).filter(Boolean); return p[p.length - 1] || String(d || ''); };
 function expectedIncome(ym){
@@ -1997,9 +2001,10 @@ function expectedIncome(ym){
   for (const m of prevMs) {
     const nth = {};
     for (const t of [...(byM[m] || [])].sort((a, b) => a.date.localeCompare(b.date))) {
-      if (looksGambling(t)) continue;
+      if (looksGambling(t) || looksSmallCredit(t)) continue;
       const k = incKey(t); if (skip.has(k)) continue;
-      const v = seen[k] ||= { desc: t.desc, months: new Set(), byIdx: [] };
+      const v = seen[k] ||= { desc: t.desc, months: new Set(), byIdx: [], salary: false };
+      if (looksSalary(t)) v.salary = true;
       const i = nth[k] = (nth[k] ?? -1) + 1;
       v.months.add(m); (v.byIdx[i] ||= []).push({ amount: t.amount, day: +t.date.slice(8, 10) });
     }
@@ -2007,12 +2012,15 @@ function expectedIncome(ym){
   const got = {}; for (const t of byM[ym] || []) got[incKey(t)] = (got[incKey(t)] || 0) + 1;
   const today = new Date().getDate(), out = [];
   for (const [k, v] of Object.entries(seen)) {
-    if (v.months.size < 2) continue;
+    // Salário e parecidos: basta ter caído em 2 dos 3 meses. Qualquer outra entrada (Pix, transferência):
+    // precisa ter caído nos 3 meses, com quase o mesmo valor (até 10%) e ser de pelo menos R$ 500.
+    if (v.months.size < (v.salary ? 2 : 3)) continue;
     for (let i = got[k] || 0; i < v.byIdx.length; i++) {
       const occ = v.byIdx[i];
-      if (!occ || occ.length < 2) continue;                                  // não se repetiu
-      const amts = occ.map(o => o.amount), mn = Math.min(...amts), mx = Math.max(...amts);
-      if (mx <= 0 || mn / mx < 0.75) continue;                               // valor muda muito: não é fixo
+      if (!occ || occ.length < (v.salary ? 2 : 3)) continue;                 // não se repetiu o bastante
+      const amts = occ.map(o => o.amount), mn = Math.min(...amts), mx = Math.max(...amts), avg = amts.reduce((a, b) => a + b, 0) / amts.length;
+      if (mx <= 0 || mn / mx < (v.salary ? 0.75 : 0.9)) continue;           // valor muda muito: não é fixo
+      if (avg < (v.salary ? 100 : 500)) continue;                            // entrada pequena não vira previsão
       const day = Math.round(occ.reduce((a, o) => a + o.day, 0) / occ.length);
       if (today > day + 3) continue;                                         // já devia ter caído
       out.push({ key: k, desc: cleanDesc(v.desc), amount: amts.reduce((a, b) => a + b, 0) / amts.length, day });
@@ -2531,11 +2539,15 @@ function heroFree(P, S, I){
   const pill = isCur
     ? `<span class="pill ${endLeft >= 0 ? 'down' : 'up'}">${endLeft >= 0 ? `No ritmo atual, sobram ${money0(endLeft)} no fim do mês` : `No ritmo atual, o mês fecha ${money0(-endLeft)} acima da renda`}</span>`
     : d == null ? '' : `<span class="pill ${d > 0.5 ? 'up' : d < -0.5 ? 'down' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(Math.round(d))}% de gastos vs ${esc(mName(P.prev))}</span>`;
+  const withExp = isCur && I.expected > 0;
+  // A conta, por extenso: renda (recebida + prevista) − contas fixas e parcelas − dia a dia.
+  const conta = `Renda ${money0(I.total)}${withExp ? ` (${money0(I.received)} recebidos + ${money0(I.expected)} previstos)` : ''} − contas fixas e parcelas ${money0(fixedAll)}${S.pendingTotal ? ` (${money0(S.pendingTotal)} ainda vão cair)` : ''} − dia a dia ${money0(S.varTotal)} = <b>${money0(left)}</b>.`;
   const main = isCur
-    ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}</span>
+    ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${pill}
-       <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até o dia ${end}, já separando as contas fixas. Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
+       <span class="hero-sub">${conta}</span>
+       <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até o dia ${end}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
        ${pill}
@@ -2546,6 +2558,7 @@ function heroFree(P, S, I){
     <div class="hero-inc">
       <div class="hero-row"><span>Renda de ${esc(mName(ym))}</span><button class="hero-link" type="button" data-action="income">${ic('edit')}Editar</button></div>
       <b class="hero-inc-val num">${money(I.total)}</b>
+      ${withExp ? `<span class="hero-sub">${money(I.received)} recebidos + ${money(I.expected)} previstos (${esc(I.expectedList.map(x => x.desc).slice(0, 2).join(', '))}${I.expectedList.length > 2 ? '…' : ''})</span>` : ''}
       <div class="hf-bar" role="img" aria-label="Divisão da renda"><span style="width:${w(fixedAll)}%;background:rgba(255,255,255,.5)"></span><span style="width:${w(S.varTotal)}%;background:#B7A8FF"></span><span style="width:${w(Math.max(0, left))}%;background:var(--lime)"></span></div>
       ${row('rgba(255,255,255,.5)', 'Contas fixas e parcelas', money(fixedAll), S.pendingTotal && isCur ? `${money0(S.pendingTotal)} ainda vão cair` : '')}
       ${row('#B7A8FF', 'Dia a dia', money(S.varTotal))}
@@ -2601,7 +2614,7 @@ function openIncome(){
     <div id="incAuto" ${incomeAuto() ? '' : 'hidden'}><p class="hint">Em ${esc(mName(ym))} entraram <b>${money(incomeFor(ym).bankIn)}</b> na conta corrente (sem contar transferências entre suas contas, resgates e estornos de fatura).</p>
       <ul class="rows inc-list">${(bankIncomeByMonth()[ym] || []).sort((a, b) => b.amount - a.amount).slice(0, 8).map(t => `<li class="crow"><span class="dot" style="background:var(--ok)"></span><span class="nm">${esc(t.desc)}</span><span class="am pos">${money(t.amount)}</span></li>`).join('')}</ul>
       ${incomeFor(ym).expected ? `<p class="fld-title" style="margin-top:6px">Previstas para ${esc(mName(ym))}</p>
-        <p class="hint">Entradas que caíram com valor parecido nos meses anteriores e ainda não caíram este mês.</p>
+        <p class="hint">Salário (caiu em 2 dos últimos 3 meses) e outras entradas que caíram nos 3 últimos meses com quase o mesmo valor, a partir de R$ 500, e ainda não caíram este mês. Elas entram na renda do mês até caírem. Se alguma não deve contar, toque em Não esperar.</p>
         <ul class="rows inc-list">${incomeFor(ym).expectedList.map(x => `<li class="crow"><span class="dot" style="background:var(--warn)"></span><span class="nm">${esc(x.desc)} <span class="muted" style="font-weight:400">· por volta do dia ${x.day}</span></span>
           <span class="am">~${money0(x.amount)} <button class="link" type="button" data-action="noexpect" data-key="${esc(x.key)}">Não esperar</button></span></li>`).join('')}</ul>` : ''}
       <p class="hint">Empréstimos recebidos, resgates e transferências entre suas contas não contam como renda. Se algo aqui não for renda, abra a transação e marque “Ignorar nos totais”.</p></div>` : ''}
