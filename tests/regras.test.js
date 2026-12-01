@@ -541,3 +541,23 @@ test('Faturas abre na fatura que vence no mês atual e, fechada, usa o valor do 
     assert.equal(app.run('ui.billKey') <= app.run('billKeyFor(today(), context().cards[0])'), true);   // virada de mês: abre na aberta
   }
 });
+
+test("Sam's: sem o pagamento nos lançamentos, o saldo anterior vem do saldo em aberto do banco", () => {
+  // dezembro fechou há 3 dias e vence daqui a 6; novembro (R$ 488,25 pelo banco) já venceu e foi pago só em parte
+  const nov = (() => { const d = new Date(); d.setDate(d.getDate() + 6); d.setMonth(d.getMonth() - 1); return isoOf(d); })();
+  const bills = [{ id: 'nov', due: nov, total: 488.25, min: 50 }];
+  const tx = [
+    { id: 'n1', cardId: 'c1', date: shift(-45), desc: 'Compras de novembro', category: 'Mercado', amount: 488.25, kind: 'out' },
+    { id: 'd1', cardId: 'c1', date: shift(-10), desc: 'SAMS CLUB', category: 'Mercado', amount: 50, kind: 'out' },
+    { id: 'd2', cardId: 'c1', date: shift(-9), desc: 'SAMS CLUB', category: 'Mercado', amount: 20, kind: 'out' },
+    { id: 'd3', cardId: 'c1', date: shift(-8), desc: 'SAMS CLUB', category: 'Mercado', amount: 8.11, kind: 'out' }
+  ];
+  setCard({ close: shift(-3), due: shift(6), outstanding: 466.36 }, tx, bills);
+  const b = billNow();
+  assert.equal(b.closed, true);
+  assert.equal(Math.round(b.amount * 100) / 100, 466.36);              // 78,11 + 388,25 que ficaram de novembro
+  // com parcelas, o saldo em aberto inclui parcelas futuras: não usa esse cálculo
+  setCard({ close: shift(-3), due: shift(6), outstanding: 466.36 }, [...tx,
+    { id: 'p1', cardId: 'c1', date: shift(-9), desc: 'TV', category: 'Eletrônicos', amount: 100, kind: 'out', instN: 1, instT: 5 }], bills);
+  assert.equal(Math.round(billNow().amount * 100) / 100, 178.11);
+});

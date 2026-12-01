@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.16.12 — 01/12/2026
+- Fatura: quando o banco não manda o pagamento nos lançamentos (ex.: Sam's), o que ficou da fatura anterior é calculado pelo saldo em aberto que o banco informa. Vale só para cartão sem parcelas, com o valor oficial da fatura anterior.
+- Conferir com o banco mostra o valor da fatura anterior, quanto foi pago e de onde veio a conta.
+
 ## 1.16.11 — 01/12/2026
 - Faturas abre na fatura que vence no mês atual (a que você está pagando agora), e não na aberta, que pode ser a do mês que vem.
 - Fatura já fechada mostra o valor informado pelo banco; se os lançamentos somarem diferente, o valor deles aparece ao lado.
