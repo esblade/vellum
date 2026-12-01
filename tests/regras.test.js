@@ -470,7 +470,7 @@ test('renda prevista: só salário ou entrada fixa de verdade; Pix pequeno e cas
   assert.deepEqual(exp.map(x => x.desc), ['SALARIO EMPRESA']);
 });
 
-test('topo da Visão geral mostra a conta por extenso e separa renda recebida da prevista', () => {
+test('topo da Visão geral mostra a conta em lista e separa renda recebida da prevista', () => {
   const tx = [], dayNext = Math.min(28, new Date().getDate() + 1), d2 = String(dayNext).padStart(2, '0');
   for (let m = 1; m <= 3; m++) {
     const mm = app.run(`addM(curYM(), -${m})`);
@@ -481,7 +481,19 @@ test('topo da Visão geral mostra a conta por extenso e separa renda recebida da
   const html = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM())); })()`);
   const txt = html.replace(/<[^>]+>/g, '');
   assert.match(txt, /contando a renda prevista/);
-  assert.match(txt, /R\$\s?0 recebidos \+ R\$\s?5\.000 previstos/);
-  assert.match(txt, /contas fixas e parcelas R\$\s?1\.200/);   // o aluguel que ainda vai cair
-  assert.match(txt, /= R\$\s?3\.800/);                          // 5.000 − 1.200 − 0
+  assert.match(txt, /Renda recebida\s*R\$\s?0,00/);
+  assert.match(txt, /Renda prevista.*?R\$\s?5\.000,00/);
+  assert.match(txt, /Contas fixas que ainda vão cair.*?R\$\s?1\.200,00/);    // o aluguel que ainda vai cair
+  assert.match(txt, /Ainda dá para gastar\s*R\$\s?3\.800,00/);              // 5.000 − 1.200 − 0
+});
+
+test('renda automática soma também as rendas de fora das contas e as entradas extras do mês', () => {
+  setData([{ id: 's', cardId: 'b', acct: 'bank', catRaw: 'Salary', date: `${ym}-01`, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' }],
+    { banks: [{ id: 'b', type: 'bank', name: 'Conta', balance: 0 }] });
+  app.run(`db.income = { auto: true, sources: [{ name: 'Salário antigo (modo manual)', amount: 9999 }], outside: [{ name: 'Aluguel em dinheiro', amount: 800 }], months: { [curYM()]: { extras: [{ desc: 'Freela', amount: 300 }] } } }`);
+  const i = plain(app.run('incomeFor(curYM())'));
+  assert.equal(i.bankIn, 5000);
+  assert.equal(i.outside, 800);
+  assert.equal(i.extras, 300);
+  assert.equal(i.received, 6100);          // a renda fixa do modo manual não entra no automático
 });

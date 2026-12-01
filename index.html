@@ -542,6 +542,17 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .diag-l dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .diag-l small{font-weight:500;color:var(--muted)}
 
+/* Topo: a conta em lista */
+.hf-calc{display:flex;flex-direction:column;margin-top:4px}
+.hf-c{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:.84rem;color:rgba(255,255,255,.8);padding:4px 0}
+.hf-c>span:first-child{color:rgba(255,255,255,.5);font-weight:700;text-align:center}
+.hf-c>span:nth-child(2){min-width:0}
+.hf-c i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px;vertical-align:1px}
+.hf-c small{display:block;font-size:.72rem;color:rgba(255,255,255,.55);margin-left:15px}
+.hf-c b{color:#fff;font-weight:700;white-space:nowrap}
+.hf-total{border-top:1px solid rgba(255,255,255,.18);margin-top:4px;padding-top:8px;font-weight:700;color:#fff}
+.hf-total b{font-size:1rem}
+
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
 .banner.err{background:var(--danger-soft)}
@@ -2034,11 +2045,13 @@ function incomeFor(ym){
   const fixed = sources.reduce((s, x) => s + (+x.amount || 0), 0);
   const auto = incomeAuto(), bankList = auto ? (bankIncomeByMonth()[ym] || []) : [], bankIn = sum(bankList);
   const base = auto ? bankIn : m.override != null ? +m.override || 0 : fixed;
-  const extras = auto ? 0 : (m.extras || []).reduce((s, x) => s + (+x.amount || 0), 0);
+  // Entradas extras do mês valem nos dois modos. No automático, "rendas fora das contas conectadas" (fixas) também somam.
+  const extras = (m.extras || []).reduce((s, x) => s + (+x.amount || 0), 0);
+  const outsideList = auto ? (inc.outside || []) : [], outside = outsideList.reduce((s, x) => s + (+x.amount || 0), 0);
   const manualIn = db.manual.filter(t => t.kind === 'in' && !db.overrides[t.id]?.ignored && ymOf(t.date) === ym).reduce((s, t) => s + t.amount, 0);
   const expectedList = auto ? expectedIncome(ym) : [], expected = sum(expectedList);
-  const received = base + extras + manualIn;
-  return { base, auto, bankList, bankIn, sources, extrasList: m.extras || [], extras, manualIn, received, expected, expectedList,
+  const received = base + outside + extras + manualIn;
+  return { base, auto, bankList, bankIn, sources, outsideList, outside, extrasList: m.extras || [], extras, manualIn, received, expected, expectedList,
     total: received + expected, set: received + expected > 0 };
 }
 
@@ -2540,29 +2553,30 @@ function heroFree(P, S, I){
     ? `<span class="pill ${endLeft >= 0 ? 'down' : 'up'}">${endLeft >= 0 ? `No ritmo atual, sobram ${money0(endLeft)} no fim do mês` : `No ritmo atual, o mês fecha ${money0(-endLeft)} acima da renda`}</span>`
     : d == null ? '' : `<span class="pill ${d > 0.5 ? 'up' : d < -0.5 ? 'down' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(Math.round(d))}% de gastos vs ${esc(mName(P.prev))}</span>`;
   const withExp = isCur && I.expected > 0;
-  // A conta, por extenso: renda (recebida + prevista) − contas fixas e parcelas − dia a dia.
-  const conta = `Renda ${money0(I.total)}${withExp ? ` (${money0(I.received)} recebidos + ${money0(I.expected)} previstos)` : ''} − contas fixas e parcelas ${money0(fixedAll)}${S.pendingTotal ? ` (${money0(S.pendingTotal)} ainda vão cair)` : ''} − dia a dia ${money0(S.varTotal)} = <b>${money0(left)}</b>.`;
   const main = isCur
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${pill}
-       <span class="hero-sub">${conta}</span>
        <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até o dia ${end}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
        ${pill}
        <span class="hero-sub">${Math.round(Math.abs(endLeft) / I.total * 100)}% da renda · gastos de ${money0(P.total)}</span>`;
-  const row = (color, name, val, sub = '') => `<div class="hf-row"><i style="background:${color}"></i><span>${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num">${val}</b></div>`;
+  const calc = (op, name, val, sub = '', color = '') => `<div class="hf-c"><span>${op}</span><span>${color ? `<i style="background:${color}"></i>` : ''}${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num">${val}</b></div>`;
   return `<section class="hero">
     <div class="hero-main">${main}</div>
     <div class="hero-inc">
-      <div class="hero-row"><span>Renda de ${esc(mName(ym))}</span><button class="hero-link" type="button" data-action="income">${ic('edit')}Editar</button></div>
+      <div class="hero-row"><span>Renda de ${esc(mName(ym))}${withExp ? ' (com previstos)' : ''}</span><button class="hero-link" type="button" data-action="income">${ic('edit')}Editar renda</button></div>
       <b class="hero-inc-val num">${money(I.total)}</b>
-      ${withExp ? `<span class="hero-sub">${money(I.received)} recebidos + ${money(I.expected)} previstos (${esc(I.expectedList.map(x => x.desc).slice(0, 2).join(', '))}${I.expectedList.length > 2 ? '…' : ''})</span>` : ''}
       <div class="hf-bar" role="img" aria-label="Divisão da renda"><span style="width:${w(fixedAll)}%;background:rgba(255,255,255,.5)"></span><span style="width:${w(S.varTotal)}%;background:#B7A8FF"></span><span style="width:${w(Math.max(0, left))}%;background:var(--lime)"></span></div>
-      ${row('rgba(255,255,255,.5)', 'Contas fixas e parcelas', money(fixedAll), S.pendingTotal && isCur ? `${money0(S.pendingTotal)} ainda vão cair` : '')}
-      ${row('#B7A8FF', 'Dia a dia', money(S.varTotal))}
-      ${row(left >= 0 ? 'var(--lime)' : '#FF6F86', left >= 0 ? (isCur ? 'Livre' : 'Sobrou') : 'Passou da renda', money(Math.abs(left)))}
+      <div class="hf-calc">
+        ${calc('+', 'Renda recebida', money(I.received), isCur ? [I.bankIn && 'na conta', I.outside && 'de fora', I.extras && 'extras'].filter(Boolean).join(', ') : '')}
+        ${withExp ? calc('+', 'Renda prevista', money(I.expected), esc(I.expectedList.map(x => x.desc).slice(0, 2).join(', ')) + (I.expectedList.length > 2 ? '…' : ''), '#F5C26B') : ''}
+        ${calc('−', 'Contas fixas e parcelas pagas', money(S.fixedTotal), '', 'rgba(255,255,255,.5)')}
+        ${S.pendingTotal ? calc('−', 'Contas fixas que ainda vão cair', money(S.pendingTotal), plural(S.pending.length, 'conta', 'contas'), 'rgba(255,255,255,.3)') : ''}
+        ${calc('−', 'Dia a dia', money(S.varTotal), '', '#B7A8FF')}
+        <div class="hf-c hf-total"><span>=</span><span>${left >= 0 ? (isCur ? 'Ainda dá para gastar' : 'Sobrou') : 'Passou da renda'}</span><b class="num">${left < 0 ? '−' : ''}${money(Math.abs(left))}</b></div>
+      </div>
     </div>
   </section>`;
 }
@@ -2599,9 +2613,9 @@ function heroHtml(P, nextTotal){
 }
 
 function incRowHtml(kind, x = {}){
-  const src = kind === 'src';
-  return `<div class="exrow"><input name="${src ? 'srcName' : 'exDesc'}" placeholder="${src ? 'Ex.: Salário, Aluguel recebido' : 'Ex.: 13º salário, freela'}" value="${esc(x.name || x.desc || '')}" aria-label="Nome">
-    <input name="${src ? 'srcAmt' : 'exAmt'}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="R$" value="${x.amount || ''}" aria-label="Valor">
+  const src = kind === 'src' || kind === 'out', nm = kind === 'out' ? 'outName' : src ? 'srcName' : 'exDesc', am = kind === 'out' ? 'outAmt' : src ? 'srcAmt' : 'exAmt';
+  return `<div class="exrow"><input name="${nm}" placeholder="${kind === 'out' ? 'Ex.: Aluguel recebido em dinheiro, pensão' : src ? 'Ex.: Salário, Aluguel recebido' : 'Ex.: 13º salário, freela'}" value="${esc(x.name || x.desc || '')}" aria-label="Nome">
+    <input name="${am}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="R$" value="${x.amount || ''}" aria-label="Valor">
     <button class="btn ghost icon" type="button" data-action="delex" aria-label="Remover">×</button></div>`;
 }
 function openIncome(){
@@ -2617,21 +2631,27 @@ function openIncome(){
         <p class="hint">Salário (caiu em 2 dos últimos 3 meses) e outras entradas que caíram nos 3 últimos meses com quase o mesmo valor, a partir de R$ 500, e ainda não caíram este mês. Elas entram na renda do mês até caírem. Se alguma não deve contar, toque em Não esperar.</p>
         <ul class="rows inc-list">${incomeFor(ym).expectedList.map(x => `<li class="crow"><span class="dot" style="background:var(--warn)"></span><span class="nm">${esc(x.desc)} <span class="muted" style="font-weight:400">· por volta do dia ${x.day}</span></span>
           <span class="am">~${money0(x.amount)} <button class="link" type="button" data-action="noexpect" data-key="${esc(x.key)}">Não esperar</button></span></li>`).join('')}</ul>` : ''}
-      <p class="hint">Empréstimos recebidos, resgates e transferências entre suas contas não contam como renda. Se algo aqui não for renda, abra a transação e marque “Ignorar nos totais”.</p></div>` : ''}
+      <p class="hint">Empréstimos recebidos, resgates e transferências entre suas contas não contam como renda. Se algo aqui não for renda, abra a transação e marque “Ignorar nos totais”.</p>
+      <div><p class="fld-title">Rendas que não caem nas contas conectadas <span class="muted">· repetem todo mês</span></p>
+        <p class="hint">Ex.: aluguel recebido em dinheiro, pensão, salário numa conta que não está conectada. Não coloque o que já cai na conta corrente, senão conta duas vezes.</p>
+        <div id="outList">${(inc.outside || []).map(x => incRowHtml('out', x)).join('')}</div>
+        <button class="link" type="button" data-action="addout">+ Adicionar renda de fora</button></div></div>` : ''}
     <div id="incManual" ${incomeAuto() ? 'hidden' : ''}>
     <div><p class="fld-title">Rendas fixas <span class="muted">· repetem todo mês</span></p>
       <div id="srcList">${(sources.length ? sources : [{ name:'Salário' }]).map(x => incRowHtml('src', x)).join('')}</div>
       <button class="link" type="button" data-action="addsrc">+ Adicionar outra renda fixa</button></div>
+    </div>
     <div><p class="fld-title">Entradas extras <span class="muted">· só em ${esc(mLong(ym))}</span></p>
+      <p class="hint">Valores que entram só neste mês e não aparecem nas contas conectadas: freela pago em dinheiro, 13º em outra conta…</p>
       <div id="exList">${(m.extras || []).map(x => incRowHtml('ex', x)).join('')}</div>
       <button class="link" type="button" data-action="addex">+ Adicionar entrada extra</button></div>
-    </div>
     <p class="hint">Entradas lançadas em Transações (tipo “Entrada”) também somam na renda do mês.</p>
     <div class="dlg-actions"><span></span><div class="right"><button class="btn ghost" type="submit" value="cancel">Cancelar</button><button class="btn" type="submit" value="save">Salvar</button></div></div>`,
   f => {
     const read = (nk, ak, def) => { const amts = f.getAll(ak); return f.getAll(nk).map((d, i) => ({ id: uid(), name: String(d).trim() || def, amount: Math.max(0, num(amts[i])) })).filter(x => x.amount > 0); };
     if (f.get('mode')) inc.auto = f.get('mode') === 'auto';
     inc.sources = read('srcName', 'srcAmt', 'Renda');
+    inc.outside = read('outName', 'outAmt', 'Renda de fora');
     delete inc.base;
     const extras = read('exDesc', 'exAmt', 'Entrada extra').map(x => ({ id: x.id, desc: x.name, amount: x.amount }));
     if (extras.length) inc.months[ym] = { extras }; else delete inc.months[ym];
@@ -3811,7 +3831,7 @@ document.addEventListener('click', e => {
   else if (a === 'unlock') unlock();
   else if (a === 'theme') toggleTheme();
   else if (a === 'income') openIncome();
-  else if (a === 'addex' || a === 'addsrc') { const l = $(a === 'addex' ? '#exList' : '#srcList'); l.insertAdjacentHTML('beforeend', incRowHtml(a === 'addex' ? 'ex' : 'src')); l.lastElementChild.querySelector('input').focus(); }
+  else if (a === 'addex' || a === 'addsrc' || a === 'addout') { const l = $(a === 'addex' ? '#exList' : a === 'addout' ? '#outList' : '#srcList'); l.insertAdjacentHTML('beforeend', incRowHtml(a === 'addex' ? 'ex' : a === 'addout' ? 'out' : 'src')); l.lastElementChild.querySelector('input').focus(); }
   else if (a === 'delex') b.closest('.exrow').remove();
   else if (a === 'billcard') { ui.billCard = id; ui.billKey = ''; render(); }
   else if (a === 'prevbill') { ui.billKey = addM(ui.billKey, -1); render(); }
