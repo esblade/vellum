@@ -3092,18 +3092,33 @@ function cardBills(card){
   // - a 1ª fatura do histórico pode estar incompleta, então não passa saldo; crédito só com o valor oficial do banco.
   const pays = allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored);
   const minKey = all.reduce((m, t) => { const k = txBill(t, card); return k < m ? k : m; }, open);
-  const carryInto = (k, depth = 4) => {
-    const prev = addM(k, -1); if (depth <= 0 || k > open || prev <= minKey) return 0;
-    const pd = billDates(prev, card); if (daysUntil(pd.due) >= 0) return 0;
-    const off = official(prev), prevTotal = off ? off.total : totalOf(prev) + carryInto(prev, depth - 1);
+  // Cartão sem parcelas: o saldo em aberto que o banco informa é exatamente o que sobrou das faturas fechadas
+  // mais as compras novas. Com parcelas, esse saldo inclui parcelas futuras e não serve para esta conta.
+  const noInst = !all.some(t => t.instT > 1 && txBill(t, card) >= addM(open, -2)) && !instAll.length;
+  const carryDetail = (k, depth = 4) => {
+    const none = { v: 0, how: '' };
+    const prev = addM(k, -1), off = official(prev);
+    if (depth <= 0 || k > open || (prev <= minKey && !off)) return none;
+    const pd = billDates(prev, card); if (daysUntil(pd.due) >= 0) return none;
+    const prevTotal = off ? off.total : totalOf(prev) + carryDetail(prev, depth - 1).v;
     const win = pays.filter(t => t.date > pd.close && t.date <= billDates(k, card).close);
-    if (!win.length) return 0;
-    const c = prevTotal - sum(win);
-    if (Math.abs(c) < 1 || (c < 0 && !off)) return 0;
-    return c;
+    if (win.length) {
+      const c = prevTotal - sum(win);
+      return Math.abs(c) < 1 || (c < 0 && !off) ? none : { v: c, how: 'pay', paid: sum(win), prevTotal };
+    }
+    // O banco não mandou o pagamento nos lançamentos (ex.: Sam's/Carrefour). Usa o saldo em aberto:
+    // saldo − compras desta fatura em diante = o que ficou da anterior. Só com o valor oficial da anterior,
+    // cartão sem parcelas e resultado entre R$ 1 e o valor da anterior.
+    if (off && noInst && card.outstanding != null) {
+      let after = 0; for (let j = k; j <= open; j = addM(j, 1)) after += totalOf(j);
+      const r = card.outstanding - after;
+      if (r > 1 && r <= off.total + 1) return { v: r, how: 'balance', paid: off.total - r, prevTotal: off.total };
+    }
+    return none;
   };
+  const carryInto = k => carryDetail(k).v;
   const balanceOf = k => totalOf(k) + carryInto(k);
-  return { all, open, inBill, projected, totalOf, official, net, carryInto, balanceOf };
+  return { all, open, inBill, projected, totalOf, official, net, carryInto, carryDetail, balanceOf };
 }
 // A fatura para olhar agora: a fechada que ainda não venceu e não foi paga; se não houver, a aberta.
 function billNow(card){
@@ -3212,6 +3227,7 @@ function viewFaturas(c){
 
 // Mostra lado a lado o que o banco mandou e como o app chegou no valor da fatura, para conferir com o app do banco.
 function billCheck(card, key, close, due, list, proj, carry = 0){
+  const cd = carry ? cardBills(card).carryDetail(key) : null;
   const offs = data?.bills?.[card.id] || [];
   const out = list.filter(t => t.kind === 'out');
   const aVista = out.filter(t => !(t.instT > 1)), parc = out.filter(t => t.instT > 1), est = list.filter(t => t.kind === 'in');
@@ -3236,7 +3252,7 @@ function billCheck(card, key, close, due, list, proj, carry = 0){
       ${row(`Parcelas lançadas (${parc.length})`, money(sum(parc)) + (moved ? `<br><small>${moved} com a data da compra, colocadas na fatura certa</small>` : ''))}
       ${proj.length ? row(`Parcelas previstas pelo app (${proj.length})`, money(proj.reduce((a, p) => a + p.value, 0))) : ''}
       ${est.length ? row(`Estornos e créditos (${est.length})`, '− ' + money(sum(est))) : ''}
-      ${carry ? row(carry > 0 ? 'Saldo que ficou da fatura anterior' : 'Crédito da fatura anterior', (carry > 0 ? '+ ' : '− ') + money(Math.abs(carry)) + `<br><small>fatura de ${esc(mName(addM(key, -1)))} menos os pagamentos feitos depois do fechamento</small>`) : ''}
+      ${carry ? row(carry > 0 ? 'Saldo que ficou da fatura anterior' : 'Crédito da fatura anterior', (carry > 0 ? '+ ' : '− ') + money(Math.abs(carry)) + (cd?.how === 'balance' ? `<br><small>fatura de ${esc(mName(addM(key, -1)))} (${money(cd.prevTotal)}) menos ${money(cd.paid)} pagos; calculado pelo saldo em aberto, porque o banco não manda o pagamento nos lançamentos</small>` : `<br><small>fatura de ${esc(mName(addM(key, -1)))}${cd ? ` (${money(cd.prevTotal)}) menos ${money(cd.paid)} pagos depois do fechamento` : ' menos os pagamentos feitos depois do fechamento'}</small>`)) : ''}
       ${ign ? row('Marcadas para ignorar', `${ign} (continuam na fatura)`) : ''}
       ${(() => { const fin = allTx().filter(t => t.cardId === card.id && t.category === BILL_FIN && txBill(t, card) === key);
         return fin.length ? row(`Financiamento de fatura (${fin.length})`, `fora: ${money(sum(fin))}<br><small>o banco não cobra na fatura e não é gasto novo</small>`) : ''; })()}
