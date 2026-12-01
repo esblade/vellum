@@ -2179,10 +2179,14 @@ function recurring(c){
   if (_recOf === c && _rec) return _rec;
   _recOf = c; return (_rec = recurringCalc(c));
 }
+// Gastos do dia a dia nunca viram "conta fixa", mesmo com valor parecido todo mês (ex.: a compra grande
+// do mês no mesmo mercado, o tanque cheio no mesmo posto).
+const NEVER_RECURRING = new Set(['Mercado', 'Restaurantes', 'Delivery', 'Alimentação', 'Combustível', 'Transporte por app', 'Transporte',
+  'Estacionamento', 'Pedágio', 'Farmácia', 'Compras', 'Compras online', 'Roupas', 'Eletrônicos', 'Lazer', 'Cinema e shows', 'Viagem', 'Presentes']);
 function recurringCalc(c){
   const cur = curYM(), since = addM(cur, -(HISTORY_MONTHS - 1));
   const groups = {};
-  for (const t of c.spend) { if (t.instT > 1 || t.refund || t.cm < since) continue; (groups[t.key] ||= []).push(t); }
+  for (const t of c.spend) { if (t.instT > 1 || t.refund || t.cm < since || NEVER_RECURRING.has(t.category)) continue; (groups[t.key] ||= []).push(t); }
   const out = [];
   for (const list of Object.values(groups)) {
     const months = new Set(list.map(t => t.cm));
@@ -2509,7 +2513,7 @@ function viewInicio(c){
   }
   if (useFree) series.push({ name:'Renda', values: Array(n).fill(I.total), color:'var(--ok)', dash:true });
   const chart = lineChart(series, n, { label:'Gasto acumulado por dia' });
-  h += panel('Ritmo do mês', `${chart}<div class="legend" style="margin-top:8px"><span><i class="line" style="background:var(--accent)"></i>${esc(cap(mName(ym)))}</span>${series.some(s => s.name === 'Previsão') ? '<span><i class="line dash" style="color:var(--accent)"></i>Previsão até o fim do mês</span>' : ''}<span><i class="line dash" style="color:var(--muted)"></i>${esc(cap(prevName))}</span>${useFree ? '<span><i class="line dash" style="color:var(--ok)"></i>Renda</span>' : ''}</div>`,
+  const ritmo = panel('Ritmo do mês', `${chart}<div class="legend" style="margin-top:8px"><span><i class="line" style="background:var(--accent)"></i>${esc(cap(mName(ym)))}</span>${series.some(s => s.name === 'Previsão') ? '<span><i class="line dash" style="color:var(--accent)"></i>Previsão até o fim do mês</span>' : ''}<span><i class="line dash" style="color:var(--muted)"></i>${esc(cap(prevName))}</span>${useFree ? '<span><i class="line dash" style="color:var(--ok)"></i>Renda</span>' : ''}</div>`,
     { sub: P.isCur ? `Quanto já saiu, dia a dia. A linha tracejada mostra onde o mês deve fechar${useFree ? ' e a verde, a sua renda' : ''}.` : 'Gasto acumulado dia a dia, comparado com o mês anterior' });
 
   // Para onde foi o dia a dia (sem contas fixas e parcelas)
@@ -2534,15 +2538,39 @@ function viewInicio(c){
       ${panel('Próximos vencimentos', dueHtml, { sub:'Contas fixas, faturas e parcelas', action:'<a class="link" href="#/compromissos">Ver todos</a>' })}
     </div>
   </div>`;
+  h += ritmo;
 
   // Recentes
-  const recent = c.T.filter(t => t.cm === ym).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-  h += panel('Últimos lançamentos', recent.length ? `<ul class="rows">${recent.map(t => txRow(t, c)).join('')}</ul>` : '<p class="empty">Nada por aqui neste mês.</p>',
-    { action:'<a class="link" href="#/transacoes">Ver todas</a>' });
+  h += accountsPanel(c, ym);
   if (ui.card === 'all') h += goalsMini();
-  h += bankPanel(c, ym);
-  if (c.shownCards.length) h += panel('Cartões', `<div class="ccards">${c.shownCards.map(card => cardTile(card, c)).join('')}</div>`, { sub:'Toque no cartão para mudar o nome ou o visual' });
+  const recent = c.T.filter(t => t.cm === ym).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  h += panel('Últimos lançamentos', recent.length ? `<ul class="rows">${recent.map(t => txRow(t, c)).join('')}</ul>` : '<p class="empty">Nada por aqui neste mês.</p>',
+    { action:'<a class="link" href="#/transacoes">Ver todos</a>' });
   return h;
+}
+
+// Cartões e contas numa lista só: fatura e vencimento, limite usado e saldo. O visual do cartão fica em Faturas.
+function accountsPanel(c, ym){
+  const banks = ui.card === 'all' ? c.banks : c.banks.filter(b => b.id === ui.card);
+  if (!c.shownCards.length && !banks.length) return '';
+  const cardRows = c.shownCards.map(card => {
+    const bn = billNow(card), used = card.limit != null && card.available != null ? Math.max(0, card.limit - card.available) : null;
+    const pct = used != null && card.limit ? used / card.limit * 100 : null;
+    return `<li><button class="crow crow-btn" type="button" data-action="gobillcard" data-id="${esc(card.id)}" title="Ver a fatura do ${esc(card.name)}">
+      <span class="dot" style="background:${card.color}"></span><span class="nm">${esc(card.name)}${card.number ? ` <span class="muted" style="font-weight:500">· ${esc(card.number)}</span>` : ''}</span>
+      <span class="am">${money(bn.amount)} ${ic('right', 'i chev')}</span>
+      ${pct != null ? progress(pct, 'thin') : ''}
+      <span class="ft"><span>${bn.closed ? 'fatura fechada' : 'fatura aberta'} · vence ${shortDate(bn.due)}</span><span>${pct != null ? `limite ${Math.round(pct)}% usado · livre ${money0(card.available)}` : ''}</span></span></button></li>`;
+  }).join('');
+  const bankRows = banks.map(b => {
+    const l = c.T.filter(t => t.cardId === b.id && ymOf(t.date) === ym && !t.ignored);
+    const inn = sum(l.filter(isBankIncome)), out = sum(l.filter(isSpend));
+    return `<li><button class="crow crow-btn" type="button" data-action="gobank" title="Ver os lançamentos da conta">
+      <span class="dot" style="background:${b.color}"></span><span class="nm">${esc(b.name)}${b.bank ? ` <span class="muted" style="font-weight:500">· ${esc(b.bank)}</span>` : ''}</span>
+      <span class="am">${b.balance != null ? money(b.balance) : '—'} ${ic('right', 'i chev')}</span>
+      <span class="ft"><span>saldo em conta</span><span>em ${esc(mName(ym))}: entrou ${money0(inn)} · saiu ${money0(out)}</span></span></button></li>`;
+  }).join('');
+  return panel('Cartões e contas', `<ul class="rows">${cardRows}${bankRows}</ul>`, { sub:'Toque num cartão para ver a fatura', action:'<a class="link" href="#/faturas">Faturas</a>' });
 }
 
 // Barra da meta com a marca de "onde deveria estar hoje" (proporcional aos dias do mês).
@@ -2709,8 +2737,9 @@ function alerts(c, P, catNow, heroSaysIt = false){
     if (P.prevTotal > 0 && P.day >= 5 && P.projection > P.prevTotal * 1.15)
       out.push({ level:'warn', html:`No ritmo atual, o mês fecha em <b>${money0(P.projection)}</b>, ${Math.round((P.projection / P.prevTotal - 1) * 100)}% acima de ${esc(mName(P.prev))}.` });
   }
+  const highLim = c.shownCards.map(card => ({ card, p: card.limit && card.available != null ? (card.limit - card.available) / card.limit * 100 : 0 })).filter(x => x.p >= 80).sort((a, b) => b.p - a.p);
+  if (highLim.length) out.push({ level:'warn', html: highLim.length === 1 ? `<b>${esc(highLim[0].card.name)}</b> está com ${Math.round(highLim[0].p)}% do limite usado.` : `Limite alto em ${plural(highLim.length, 'cartão', 'cartões')}: ${highLim.map(x => `<b>${esc(x.card.name)}</b> ${Math.round(x.p)}%`).join(', ')}.` });
   for (const card of c.shownCards) {
-    if (card.limit && card.available != null) { const p = (card.limit - card.available) / card.limit * 100; if (p >= 80) out.push({ level:'warn', html:`<b>${esc(card.name)}</b> está com ${Math.round(p)}% do limite usado.` }); }
     if (!heroSaysIt) { const bn = billNow(card), d = daysUntil(bn.due); if (bn.closed && d >= 0 && d <= 5 && bn.amount > 0) out.push({ level:'info', html:`Fatura do <b>${esc(card.name)}</b> vence ${d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`}: ${money(bn.amount)}.` }); }
   }
   if (ui.card === 'all') for (const l of db.loans) {
@@ -3908,6 +3937,7 @@ document.addEventListener('click', e => {
   else if (a === 'addex' || a === 'addsrc' || a === 'addout') { const l = $(a === 'addex' ? '#exList' : a === 'addout' ? '#outList' : '#srcList'); l.insertAdjacentHTML('beforeend', incRowHtml(a === 'addex' ? 'ex' : a === 'addout' ? 'out' : 'src')); l.lastElementChild.querySelector('input').focus(); }
   else if (a === 'delex') b.closest('.exrow').remove();
   else if (a === 'billcard') { ui.billCard = id; ui.billKey = ''; render(); }
+  else if (a === 'gobillcard') { ui.billCard = id; ui.billKey = ''; location.hash = '#/faturas'; }
   else if (a === 'prevbill') { ui.billKey = addM(ui.billKey, -1); render(); }
   else if (a === 'nextbill') { ui.billKey = addM(ui.billKey, 1); render(); }
   else if (a === 'gobill') { ui.billKey = b.dataset.key; render(); scrollTo(0, 0); }

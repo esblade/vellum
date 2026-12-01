@@ -2,6 +2,12 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.18.0 — 01/12/2026
+- Visão geral mais limpa: topo, quadros, "Para onde foi o dinheiro" ao lado de Atenção e Próximos vencimentos, depois o Ritmo do mês, Cartões e contas, Objetivos e os 5 últimos lançamentos.
+- Cartões e contas numa lista compacta (fatura, vencimento, limite usado e saldo), no lugar dos cartões grandes e dos quadros da conta corrente. Tocar no cartão abre a fatura; o visual do cartão continua em Faturas.
+- Avisos de limite alto viram um aviso só.
+- Mercado, combustível, farmácia, delivery, compras e afins nunca são tratados como conta fixa, mesmo com valor parecido todo mês.
+
 ## 1.17.1 — 01/12/2026
 - Corrigido: a lista de opções dentro de uma janela (ex.: categoria de um lançamento) não rolava com o mouse nem pela barra de rolagem.
 
