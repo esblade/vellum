@@ -561,3 +561,17 @@ test("Sam's: sem o pagamento nos lançamentos, o saldo anterior vem do saldo em 
     { id: 'p1', cardId: 'c1', date: shift(-9), desc: 'TV', category: 'Eletrônicos', amount: 100, kind: 'out', instN: 1, instT: 5 }], bills);
   assert.equal(Math.round(billNow().amount * 100) / 100, 178.11);
 });
+
+test('Relatórios: comparativo ordenado pelo valor do mês', () => {
+  const prevM = app.run(`addM(curYM(), -1)`), d = shift(0);
+  setCard({ close: shift(10), due: shift(17) }, [
+    { id: 'a', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 900, kind: 'out' },
+    { id: 'b', cardId: 'c1', date: d, desc: 'Uber', category: 'Transporte por app', amount: 50, kind: 'out' },
+    { id: 'c', cardId: 'c1', date: d, desc: 'Farmácia', category: 'Farmácia', amount: 300, kind: 'out' },
+    { id: 'x', cardId: 'c1', date: `${prevM}-01`, desc: 'Uber', category: 'Transporte por app', amount: 2000, kind: 'out' }
+  ]);
+  const html = app.run(`viewRelatorios(context())`);
+  const body = html.slice(html.indexOf('Comparativo com o mês anterior'));
+  const order = [...body.matchAll(/data-gocat="([^"]+)"/g)].map(m => m[1]).slice(0, 3);
+  assert.deepEqual(order, ['Mercado', 'Farmácia', 'Transporte por app']);   // 900, 300, 50 (e não pela maior variação)
+});
