@@ -605,6 +605,13 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .kpi .val{font-size:1.28rem}
 .kpi .sub{font-size:.73rem}
 
+/* Visão geral: para onde foi em duas colunas, avisos lado a lado */
+.rows.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+.rows.two>li:nth-last-child(2):nth-child(odd){border-bottom:0}
+.alerts.alerts-row{flex-direction:row;flex-wrap:wrap}
+.alerts.alerts-row li{flex:1 1 280px}
+@media (max-width:860px){ .rows.two{grid-template-columns:minmax(0,1fr)} .rows.two>li:nth-last-child(2):nth-child(odd){border-bottom:1px solid var(--line-2)} }
+
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
 .banner.err{background:var(--danger-soft)}
@@ -2576,16 +2583,9 @@ function viewInicio(c){
       <span class="ft"><span>${b ? `meta ${money0(b)} · ${Math.round(v / b * 100)}%` : `${Math.round(v / (S.varTotal || 1) * 100)}% do dia a dia`}</span><span>${d == null ? '' : `<span class="delta ${d > 0.5 ? 'bad' : d < -0.5 ? 'good' : ''}">${pctTxt(d)}</span> vs ${esc(prevName)}`}</span></span>${subs ? `<span class="ft subs"><span>${subs}</span></span>` : ''}</button></li>`;
   }).join('')}${rest.length ? `<li class="crow"><span class="dot" style="background:var(--line)"></span><span class="nm muted">Outros ${rest.length} ${grouped() ? 'grupos' : 'categorias'}</span><span class="am">${money(restTotal)}</span></li>` : ''}</ul>` : `<p class="empty">Nenhum gasto do dia a dia neste mês.</p>`;
   const al = alerts(c, P, catAll, useFree);
-  const due = upcoming(c, S);
-  const dueHtml = due.length ? `<ul class="rows">${due.map(x => `<li class="crow"><span class="dot" style="background:${x.color}"></span><span class="nm">${esc(x.desc)}</span><span class="am">${x.approx ? '~' : ''}${money(x.amount)}</span>
-      <span class="ft"><span>${esc(x.when)}</span><span>${esc(x.kind)}</span></span></li>`).join('')}</ul>` : '<p class="empty">Nada para vencer nos próximos dias.</p>';
-  h += `<div class="grid2">
-    ${panel('Para onde foi o dinheiro', catHtml, { sub: `Dia a dia, sem contas fixas e parcelas${P.isCur ? ` · comparado com o mesmo período de ${esc(prevName)}` : ''}`, action: groupToggle() })}
-    <div class="stack">
-      ${al.length ? panel('Atenção', `<ul class="alerts">${al.map(a => `<li class="${a.level}"><span class="dot" style="background:var(--${a.level === 'info' ? 'accent' : a.level})"></span><span>${a.html}</span></li>`).join('')}</ul>`) : ''}
-      ${panel('Próximos vencimentos', dueHtml, { sub:'Contas fixas, faturas e parcelas', action:'<a class="link" href="#/compromissos">Ver todos</a>' })}
-    </div>
-  </div>`;
+  // Atenção só aparece quando há algo; "Para onde foi o dinheiro" ocupa a largura toda, em duas colunas.
+  if (al.length) h += panel('Atenção', `<ul class="alerts alerts-row">${al.map(a => `<li class="${a.level}"><span class="dot" style="background:var(--${a.level === 'info' ? 'accent' : a.level})"></span><span>${a.html}</span></li>`).join('')}</ul>`);
+  h += panel('Para onde foi o dinheiro', catHtml.replace('<ul class="rows">', '<ul class="rows two">'), { sub: `Dia a dia, sem contas fixas e parcelas${P.isCur ? ` · comparado com o mesmo período de ${esc(prevName)}` : ''}`, action: groupToggle() });
   h += ritmo;
 
   // Recentes
@@ -2791,13 +2791,13 @@ function alerts(c, P, catNow, heroSaysIt = false){
   const highLim = c.shownCards.map(card => ({ card, p: card.limit && card.available != null ? (card.limit - card.available) / card.limit * 100 : 0 })).filter(x => x.p >= 80).sort((a, b) => b.p - a.p);
   if (highLim.length) out.push({ level:'warn', html: highLim.length === 1 ? `<b>${esc(highLim[0].card.name)}</b> está com ${Math.round(highLim[0].p)}% do limite usado.` : `Limite alto em ${plural(highLim.length, 'cartão', 'cartões')}: ${highLim.map(x => `<b>${esc(x.card.name)}</b> ${Math.round(x.p)}%`).join(', ')}.` });
   for (const card of c.shownCards) {
-    if (!heroSaysIt) { const bn = billNow(card), d = daysUntil(bn.due); if (bn.closed && d >= 0 && d <= 5 && bn.amount > 0) out.push({ level:'info', html:`Fatura do <b>${esc(card.name)}</b> vence ${d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`}: ${money(bn.amount)}.` }); }
+    { const bn = billNow(card), d = daysUntil(bn.due); if (bn.closed && d >= 0 && d <= 5 && bn.amount > 0) out.push({ level:'info', html:`Fatura do <b>${esc(card.name)}</b> vence ${d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`}: ${money(bn.amount)}.` }); }
   }
   if (ui.card === 'all') for (const l of db.loans) {
     const li = loanInfo(l); if (!li.next || li.done) continue; const d = daysUntil(li.next);
     const who = esc(l.desc || l.who);
     if (d < 0) out.push({ level:'danger', html:`Parcela de <b>${who}</b> atrasada desde ${loanDueLabel(l, li.next, true)} (${money(li.value)}).` });
-    else if (d <= 7 && !heroSaysIt) out.push({ level:'info', html:`Parcela de <b>${who}</b> ${l.dir === 'concedi' ? 'a receber' : 'vence'} ${d === 0 ? 'hoje' : `em ${d} dias`}: ${money(li.value)}.` });
+    else if (d <= 7) out.push({ level:'info', html:`Parcela de <b>${who}</b> ${l.dir === 'concedi' ? 'a receber' : 'vence'} ${d === 0 ? 'hoje' : `em ${d} dias`}: ${money(li.value)}.` });
   }
   const nNew = c.T.filter(t => newIds.has(t.id)).length;
   if (nNew) out.push({ level:'info', html:`${nNew} ${nNew === 1 ? 'lançamento novo' : 'lançamentos novos'} desde a última visita. <a href="#/transacoes">Ver</a>` });
