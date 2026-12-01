@@ -3125,7 +3125,8 @@ function viewFaturas(c){
   if (!c.cards.length) return panel('Faturas', '<p class="empty">Nenhum cartão de crédito conectado.</p>');
   const card = c.cards.find(k => k.id === ui.billCard) || c.cards.find(k => k.id === ui.card) || c.cards[0];
   const open = billKeyFor(today(), card);
-  if (ui.billCard !== card.id || !ui.billKey) { ui.billCard = card.id; ui.billKey = open; }
+  // Abre na fatura que vence no mês atual (a que você está pagando agora), e não na aberta, que pode ser a do mês que vem.
+  if (ui.billCard !== card.id || !ui.billKey) { ui.billCard = card.id; ui.billKey = curYM() <= open ? curYM() : open; }
   const key = ui.billKey;
   const { all, inBill, projected, totalOf, balanceOf, carryInto } = cardBills(card);
   const keys = [...new Set(all.map(t => txBill(t, card)))].sort();
@@ -3135,7 +3136,9 @@ function viewFaturas(c){
   const { close, due } = billDates(key, card);
   const status = key === open ? ['Fatura aberta', 'ok'] : key > open ? ['Fatura futura', ''] : ['Fatura fechada', 'warn'];
   const carry = key <= open ? carryInto(key) : 0;
-  const total = totalOf(key) + carry, prevTotal = balanceOf(addM(key, -1));
+  // Fatura já fechada: vale o valor que o banco informou (é o que aparece no app do banco).
+  const offKey = key < open ? (data?.bills?.[card.id] || []).find(b => ymOf(b.due) === key) : null;
+  const total = offKey ? offKey.total : totalOf(key) + carry, prevTotal = balanceOf(addM(key, -1));
   // Fatura aberta: compara com a anterior no mesmo ponto do ciclo (mesmo número de dias desde o fechamento).
   const dayAfter = d => { const [y, m, dd] = d.split('-').map(Number); return iso(new Date(y, m - 1, dd + 1)); };
   const plusDays = (d, n) => { const [y, m, dd] = d.split('-').map(Number); return iso(new Date(y, m - 1, dd + n)); };
@@ -3165,7 +3168,7 @@ function viewFaturas(c){
     <div class="bill-row"><div class="bill-mini">${cardVisual(card)}</div><div class="bill-main">
     <span class="hero-lbl">${esc(card.name)}${card.number ? ' · final ' + esc(card.number) : ''}</span>
     <span class="hero-val num">${money(total)}</span>
-    <span class="hero-sub">${key > open ? 'Previsto até agora · ' : ''}Fecha em ${fullDate(close)} · vence em ${fullDate(due)}${official ? ` · valor do banco: ${money(official.total)}` : ''}</span>
+    <span class="hero-sub">${key > open ? 'Previsto até agora · ' : ''}Fecha em ${fullDate(close)} · vence em ${fullDate(due)}${offKey ? ` · valor informado pelo banco${Math.abs(totalOf(key) + carry - offKey.total) > 1 ? ` (pelos lançamentos: ${money(totalOf(key) + carry)})` : ''}` : official ? ` · valor do banco: ${money(official.total)}` : ''}</span>
     ${key === open && card.bankAt ? `<span class="hero-sub">Dados do banco de ${new Date(card.bankAt).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })}. Compras feitas depois disso entram na próxima atualização do Meu Pluggy.</span>` : ''}
     ${carry ? `<span class="hero-sub">${carry > 0 ? `Inclui <b>${money(carry)}</b> que ficou da fatura de ${esc(mName(addM(key, -1)))} (pagamento parcial)` : `Já desconta <b>${money(-carry)}</b> de crédito da fatura de ${esc(mName(addM(key, -1)))}`}.</span>` : ''}
     ${projClose != null && projClose > total + 1 ? `<span class="hero-sub">No ritmo deste ciclo, deve fechar em torno de <b>${money0(projClose)}</b>.</span>` : ''}

@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.16.11 — 01/12/2026
+- Faturas abre na fatura que vence no mês atual (a que você está pagando agora), e não na aberta, que pode ser a do mês que vem.
+- Fatura já fechada mostra o valor informado pelo banco; se os lançamentos somarem diferente, o valor deles aparece ao lado.
+
 ## 1.16.10 — 01/12/2026
 - Fatura: quando a anterior foi paga só em parte, o que faltou entra na fatura atual; quando foi paga a mais (com o valor oficial do banco), o excesso vira crédito. A tela Faturas e o Conferir com o banco mostram esse saldo.
 - Para não inventar saldo, isso só vale depois que a anterior venceu e se houve algum pagamento reconhecido depois do fechamento dela.

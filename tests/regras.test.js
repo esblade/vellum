@@ -523,3 +523,21 @@ test("Sam's: pagamento parcial da fatura anterior passa o resto para a atual", (
   setCard(card, over, [{ id: 'b0', due: shift(-12), total: 1000, min: 100 }]);
   assert.equal(amount(), 28.11);
 });
+
+test('Faturas abre na fatura que vence no mês atual e, fechada, usa o valor do banco', () => {
+  // fechou há 2 dias e vence daqui a 2: a fatura do mês já fechou; a aberta é a do mês que vem
+  const due = shift(2);
+  setCard({ close: shift(-2), due }, [
+    { id: 'a', cardId: 'c1', date: shift(-10), desc: 'Compra da fatura fechada', category: 'Compras', amount: 400, kind: 'out' },
+    { id: 'b', cardId: 'c1', date: shift(0), desc: 'Compra nova', category: 'Compras', amount: 78.11, kind: 'out' }
+  ], [{ id: 'f', due, total: 466.36, min: 50 }]);
+  app.run(`ui.billCard = ''; ui.billKey = ''`);
+  const html = app.run(`viewFaturas(context())`).replace(/<[^>]+>/g, ' ');
+  if (due.slice(0, 7) === app.run('curYM()')) {
+    assert.equal(app.run('ui.billKey'), app.run('curYM()'));
+    assert.match(html, /Fatura fechada/);
+    assert.match(html, /466,36/);
+  } else {
+    assert.equal(app.run('ui.billKey') <= app.run('billKeyFor(today(), context().cards[0])'), true);   // virada de mês: abre na aberta
+  }
+});
