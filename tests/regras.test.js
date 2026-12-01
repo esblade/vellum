@@ -608,3 +608,15 @@ test('compra de mercado de valor parecido todo mês continua sendo dia a dia, n�
   const rec = plain(app.run('recurring(context())')).map(r => r.desc);
   assert.deepEqual(rec, ['NETFLIX']);
 });
+
+test('renda que se repete conta a partir do mês em que foi cadastrada, não para trás', () => {
+  setData([], { banks: [{ id: 'b', type: 'bank', name: 'Conta', balance: 0 }] });
+  const now = app.run('curYM()'), prev = app.run('addM(curYM(), -1)');
+  app.run(`db.income = { auto: true, outside: [{ name: 'Aluguel recebido', amount: 800, since: ${JSON.stringify(now)} }], months: {} }`);
+  assert.equal(app.run(`incomeFor(${JSON.stringify(now)}).outside`), 800);
+  assert.equal(app.run(`incomeFor(${JSON.stringify(prev)}).outside`), 0);
+  // modo manual: renda fixa nova também só daqui para frente; a antiga (sem mês de início) vale em todos
+  app.run(`db.income = { auto: false, sources: [{ name: 'Salário', amount: 5000 }, { name: 'Freela fixo', amount: 1000, since: ${JSON.stringify(now)} }], months: {} }`);
+  assert.equal(app.run(`incomeFor(${JSON.stringify(now)}).base`), 6000);
+  assert.equal(app.run(`incomeFor(${JSON.stringify(prev)}).base`), 5000);
+});

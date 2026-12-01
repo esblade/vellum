@@ -2101,12 +2101,14 @@ function expectedIncome(ym){
 function incomeFor(ym){
   const inc = db.income || {}, m = (inc.months || {})[ym] || {};
   const sources = incomeSources();
-  const fixed = sources.reduce((s, x) => s + (+x.amount || 0), 0);
+  const fixed = sources.filter(x => !x.since || ym >= x.since).reduce((s, x) => s + (+x.amount || 0), 0);
   const auto = incomeAuto(), bankList = auto ? (bankIncomeByMonth()[ym] || []) : [], bankIn = sum(bankList);
   const base = auto ? bankIn : m.override != null ? +m.override || 0 : fixed;
   // Entradas extras do mês valem nos dois modos. No automático, "rendas fora das contas conectadas" (fixas) também somam.
   const extras = (m.extras || []).reduce((s, x) => s + (+x.amount || 0), 0);
-  const outsideList = auto ? (inc.outside || []) : [], outside = outsideList.reduce((s, x) => s + (+x.amount || 0), 0);
+  // Renda que se repete conta a partir do mês em que foi cadastrada (since), e não para trás.
+  // As de fora das contas antigas, sem 'since', são de dezembro/2026, quando a opção surgiu.
+  const outsideList = auto ? (inc.outside || []).filter(x => ym >= (x.since || '2026-12')) : [], outside = outsideList.reduce((s, x) => s + (+x.amount || 0), 0);
   const manualIn = db.manual.filter(t => t.kind === 'in' && !db.overrides[t.id]?.ignored && ymOf(t.date) === ym).reduce((s, t) => s + t.amount, 0);
   const expectedList = auto ? expectedIncome(ym) : [], expected = sum(expectedList);
   const received = base + outside + extras + manualIn;
@@ -2727,7 +2729,7 @@ function heroHtml(P, nextTotal){
 function incRowHtml(kind, x = {}){
   const src = kind === 'src' || kind === 'out', nm = kind === 'out' ? 'outName' : src ? 'srcName' : 'exDesc', am = kind === 'out' ? 'outAmt' : src ? 'srcAmt' : 'exAmt';
   return `<div class="exrow"><input name="${nm}" placeholder="${kind === 'out' ? 'Ex.: Aluguel recebido em dinheiro, pensão' : src ? 'Ex.: Salário, Aluguel recebido' : 'Ex.: 13º salário, freela'}" value="${esc(x.name || x.desc || '')}" aria-label="Nome">
-    <input name="${am}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="R$" value="${x.amount || ''}" aria-label="Valor">
+    ${src ? `<input type="hidden" name="${kind === 'out' ? 'outSince' : 'srcSince'}" value="${esc(x.since || (x.name || x.amount ? (kind === 'out' ? '2026-12' : '*') : ''))}">` : ''}<input name="${am}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="R$" value="${x.amount || ''}" aria-label="Valor">
     <button class="btn ghost icon" type="button" data-action="delex" aria-label="Remover">×</button></div>`;
 }
 function openIncome(){
@@ -2760,10 +2762,11 @@ function openIncome(){
     <p class="hint">Entradas lançadas em Transações (tipo “Entrada”) também somam na renda do mês.</p>
     <div class="dlg-actions"><span></span><div class="right"><button class="btn ghost" type="submit" value="cancel">Cancelar</button><button class="btn" type="submit" value="save">Salvar</button></div></div>`,
   f => {
-    const read = (nk, ak, def) => { const amts = f.getAll(ak); return f.getAll(nk).map((d, i) => ({ id: uid(), name: String(d).trim() || def, amount: Math.max(0, num(amts[i])) })).filter(x => x.amount > 0); };
+    // Renda nova começa a contar no mês que está aberto na tela; a que já existia mantém o mês de início.
+    const read = (nk, ak, def, sk) => { const amts = f.getAll(ak), since = sk ? f.getAll(sk) : []; return f.getAll(nk).map((d, i) => ({ id: uid(), name: String(d).trim() || def, amount: Math.max(0, num(amts[i])), ...(sk && since[i] !== '*' ? { since: since[i] || ym } : {}) })).filter(x => x.amount > 0); };   // '*' = renda antiga, vale em todos os meses
     if (f.get('mode')) inc.auto = f.get('mode') === 'auto';
-    inc.sources = read('srcName', 'srcAmt', 'Renda');
-    inc.outside = read('outName', 'outAmt', 'Renda de fora');
+    inc.sources = read('srcName', 'srcAmt', 'Renda', 'srcSince');
+    inc.outside = read('outName', 'outAmt', 'Renda de fora', 'outSince');
     delete inc.base;
     const extras = read('exDesc', 'exAmt', 'Entrada extra').map(x => ({ id: x.id, desc: x.name, amount: x.amount }));
     if (extras.length) inc.months[ym] = { extras }; else delete inc.months[ym];
