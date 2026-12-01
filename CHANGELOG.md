@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.18.1 — 01/12/2026
+- Visão geral: os cartões voltaram a aparecer com o visual, em tamanho menor, ao lado da fatura, do vencimento e do limite.
+- Topo e quadros mais compactos (letras e espaçamentos menores).
+
 ## 1.18.0 — 01/12/2026
 - Visão geral mais limpa: topo, quadros, "Para onde foi o dinheiro" ao lado de Atenção e Próximos vencimentos, depois o Ritmo do mês, Cartões e contas, Objetivos e os 5 últimos lançamentos.
 - Cartões e contas numa lista compacta (fatura, vencimento, limite usado e saldo), no lugar dos cartões grandes e dos quadros da conta corrente. Tocar no cartão abre a fatura; o visual do cartão continua em Faturas.

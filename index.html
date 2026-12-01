@@ -557,6 +557,54 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .crow .ft.subs{font-size:.74rem;opacity:.85}
 .subs-t{display:block;font-size:.74rem;color:var(--muted);font-weight:500;margin-top:2px}
 
+/* Cartões pequenos na Visão geral */
+.ccards.sm{grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.cc3{display:grid;grid-template-columns:124px minmax(0,1fr);gap:12px;align-items:center;padding:10px;border-radius:16px;background:var(--surface-2)}
+.cc3 .cardv{border-radius:10px;padding:8px 9px;box-shadow:0 6px 14px rgba(23,20,43,.18)}
+.cc3 .cv-mid{gap:5px}
+.cc3 .cv-chip{width:18px;height:13px;border-radius:3px}
+.cc3 .cv-chip::before{inset:3px 5px}
+.cc3 .cv-nfc{width:10px;height:10px}
+.cc3 .cv-tier{font-size:.45rem}
+.cc3 .cv-name{font-size:.5rem}
+.cc3 .cv-num{font-size:.48rem;letter-spacing:.1em}
+.cc3 .iss-nu{font-size:1rem}
+.cc3 .iss-itau{font-size:.58rem;padding:3px 4px;border-radius:4px}
+.cc3 .iss-sams,.cc3 .iss-txt,.cc3 .iss-bb{font-size:.55rem}
+.cc3 .iss-sams i{width:8px;height:8px;border-width:1.5px}
+.cc3 .iss-bb::before{width:10px;height:10px}
+.cc3 .net-master i{width:13px;height:13px}
+.cc3 .net-master i+i{margin-left:-5px}
+.cc3 .net-visa{font-size:.65rem}
+.cc3 .net-elo,.cc3 .net-amex{font-size:.58rem}
+.cc3-i{display:flex;flex-direction:column;gap:2px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;min-width:0;padding:0}
+.cc3-i:hover .cc3-amt{color:var(--accent)}
+.cc3-l{font-size:.74rem;color:var(--muted);font-weight:600}
+.cc3-amt{font-family:var(--display);font-size:1.12rem;font-weight:700}
+.cc3-s{font-size:.72rem;color:var(--muted)}
+.cc3 .progress{margin:4px 0 1px}
+
+/* Topo e quadros mais compactos */
+.hero{padding:20px 24px;gap:18px;border-radius:22px}
+.hero-lbl{font-size:.84rem}
+.hero-val{font-size:clamp(1.8rem,3.6vw,2.5rem)}
+.hero-sub{font-size:.78rem}
+.hero .pill{font-size:.74rem;padding:3px 10px}
+.hero-inc{padding:14px 16px;gap:4px;border-radius:16px}
+.hero-inc-val{font-size:1.3rem}
+.hero-row{font-size:.8rem}
+.hf-bar{height:7px;margin:6px 0 4px}
+.hf-c{font-size:.78rem;padding:2px 0}
+.hf-total{padding-top:6px}
+.hf-total b{font-size:.92rem}
+.kpis{gap:14px}
+.kpi.panel{padding:14px 16px}
+.kpi .lbl{font-size:.76rem;margin-bottom:2px;gap:8px}
+.kico{width:28px;height:28px;border-radius:9px}
+.kico svg.i{width:15px;height:15px}
+.kpi .val{font-size:1.28rem}
+.kpi .sub{font-size:.73rem}
+
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
 .banner.err{background:var(--danger-soft)}
@@ -2553,14 +2601,17 @@ function viewInicio(c){
 function accountsPanel(c, ym){
   const banks = ui.card === 'all' ? c.banks : c.banks.filter(b => b.id === ui.card);
   if (!c.shownCards.length && !banks.length) return '';
-  const cardRows = c.shownCards.map(card => {
+  // Cartão: visual pequeno (tocar personaliza) e, ao lado, fatura, vencimento e limite (tocar abre a fatura).
+  const cardTiles = c.shownCards.map(card => {
     const bn = billNow(card), used = card.limit != null && card.available != null ? Math.max(0, card.limit - card.available) : null;
     const pct = used != null && card.limit ? used / card.limit * 100 : null;
-    return `<li><button class="crow crow-btn" type="button" data-action="gobillcard" data-id="${esc(card.id)}" title="Ver a fatura do ${esc(card.name)}">
-      <span class="dot" style="background:${card.color}"></span><span class="nm">${esc(card.name)}${card.number ? ` <span class="muted" style="font-weight:500">· ${esc(card.number)}</span>` : ''}</span>
-      <span class="am">${money(bn.amount)} ${ic('right', 'i chev')}</span>
-      ${pct != null ? progress(pct, 'thin') : ''}
-      <span class="ft"><span>${bn.closed ? 'fatura fechada' : 'fatura aberta'} · vence ${shortDate(bn.due)}</span><span>${pct != null ? `limite ${Math.round(pct)}% usado · livre ${money0(card.available)}` : ''}</span></span></button></li>`;
+    return `<div class="cc3"><div class="cc3-v">${cardVisual(card)}</div>
+      <button class="cc3-i" type="button" data-action="gobillcard" data-id="${esc(card.id)}" title="Ver a fatura do ${esc(card.name)}">
+        <span class="cc3-l">${bn.closed ? 'Fatura fechada' : 'Fatura atual'}</span>
+        <b class="cc3-amt num">${money(bn.amount)}</b>
+        <span class="cc3-s">vence ${shortDate(bn.due)}</span>
+        ${pct != null ? progress(pct, 'thin') + `<span class="cc3-s">limite ${Math.round(pct)}% usado · livre ${money0(card.available)}</span>` : ''}
+      </button></div>`;
   }).join('');
   const bankRows = banks.map(b => {
     const l = c.T.filter(t => t.cardId === b.id && ymOf(t.date) === ym && !t.ignored);
@@ -2570,7 +2621,7 @@ function accountsPanel(c, ym){
       <span class="am">${b.balance != null ? money(b.balance) : '—'} ${ic('right', 'i chev')}</span>
       <span class="ft"><span>saldo em conta</span><span>em ${esc(mName(ym))}: entrou ${money0(inn)} · saiu ${money0(out)}</span></span></button></li>`;
   }).join('');
-  return panel('Cartões e contas', `<ul class="rows">${cardRows}${bankRows}</ul>`, { sub:'Toque num cartão para ver a fatura', action:'<a class="link" href="#/faturas">Faturas</a>' });
+  return panel('Cartões e contas', `${cardTiles ? `<div class="ccards sm">${cardTiles}</div>` : ''}${bankRows ? `<ul class="rows"${cardTiles ? ' style="margin-top:10px"' : ''}>${bankRows}</ul>` : ''}`, { sub:'Toque no cartão para personalizar e nos valores para ver a fatura', action:'<a class="link" href="#/faturas">Faturas</a>' });
 }
 
 // Barra da meta com a marca de "onde deveria estar hoje" (proporcional aos dias do mês).
