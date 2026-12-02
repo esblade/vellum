@@ -2,6 +2,11 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.4 — 02/12/2026
+- Transferências entre contas suas reconhecidas pelo nome do titular, mesmo quando o banco manda como Pix comum (o nome é aprendido das transferências que o banco marca como mesma titularidade). As saídas para contas suas deixam de contar como gasto.
+- Ida e volta: uma saída e uma entrada na conta com quase o mesmo valor (a partir de R$ 300), em até 10 dias, viram movimentação entre contas; nenhuma conta como gasto nem como renda.
+- Vale também para os avisos no celular.
+
 ## 1.19.3 — 02/12/2026
 - "Pelo dinheiro na conta" só desconta as faturas que vencem até o fim do seu mês; as seguintes são pagas com a próxima renda.
 - Fatura paga pela conta corrente conta como paga mesmo quando o banco do cartão não manda o crédito do pagamento (vale o pagamento de fatura com o valor dela).

@@ -128,6 +128,23 @@ export function classify(raw, s){
   const fromTracked = t => bankOuts.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
   const bankIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in');
   const toTracked = t => bankIns.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
+  // Nomes do titular, aprendidos das transferências que o banco marca como "mesma titularidade" (o nome vem depois
+  // do "|"). Qualquer outra transferência com esse nome também é entre contas suas, mesmo vindo como Pix comum.
+  const ownNames = new Set();
+  for (const o of raw) if (o.acct === 'bank' && o.catRaw === 'Same person transfer') {
+    const nm = normDesc(String(o.desc || '').split('|').slice(1).join(' ')).split(' ').filter(w => w.length > 1 && !/^\d+$/.test(w));
+    if (nm.length >= 2) ownNames.add(nm.slice(0, 2).join(' '));
+  }
+  const ownByName = t => { if (!ownNames.size || /\b(aplicacao|resgate|poupanca|investimento|fatura)\b/.test(normDesc(t.desc))) return false;
+    const k = ' ' + normDesc(t.desc) + ' '; for (const n of ownNames) if (k.includes(' ' + n + ' ')) return true; return false; };
+  // Ida e volta: uma saída e uma entrada na conta com quase o mesmo valor (a partir de R$ 300, até 0,5% ou R$ 1
+  // de diferença), em até 10 dias, são o mesmo dinheiro indo e voltando: nem gasto nem renda.
+  const roundTrip = new Set();
+  const rtIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in' && o.amount >= 300 && !looksLoan({ ...o, key: normDesc(o.desc) }));
+  for (const o of raw.filter(x => x.acct === 'bank' && x.kind === 'out' && x.amount >= 300 && !paidFromBank(x)).sort((a, b) => a.date.localeCompare(b.date))) {
+    const m = rtIns.find(i => !roundTrip.has(i.id) && Math.abs(i.amount - o.amount) <= Math.max(1, o.amount * 0.005) && Math.abs(dayDiff(i.date, o.date)) <= 10);
+    if (m) { roundTrip.add(o.id); roundTrip.add(m.id); }
+  }
   return raw.flatMap(t0 => {
     const t = { ...t0 };
     t.key = normDesc(t.desc);
@@ -135,7 +152,8 @@ export function classify(raw, s){
     if (t.acct === 'bank' && !t.isPayment) {
       if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
-      else if (looksInternal(t)) t.category = !looksOwnTransfer(t) ? INTERNAL : t.kind === 'in' ? (fromTracked(t) ? INTERNAL : OWN_IN) : (toTracked(t) ? INTERNAL : OWN_OUT);
+      else if (roundTrip.has(t.id)) t.category = INTERNAL;
+      else if (looksInternal(t) || ownByName(t)) t.category = !(looksOwnTransfer(t) || ownByName(t)) ? INTERNAL : t.kind === 'in' ? (fromTracked(t) ? INTERNAL : OWN_IN) : (toTracked(t) ? INTERNAL : OWN_OUT);
     } else if (t.acct !== 'bank' && !t.isPayment && looksLikeBillPayment(t)) t.category = PAYMENT;
     else if (t.acct !== 'bank' && !t.isPayment && looksBillFinancing(t)) t.category = BILL_FIN;
     if (!t.isPayment) { const fc = refineFood(t); if (fc) t.category = fc; }

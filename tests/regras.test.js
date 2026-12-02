@@ -669,7 +669,7 @@ test('mandar para uma conta própria fora do app e trazer de volta não vira ren
   const own = (id, kind, amount) => ({ id, cardId: 'b1', acct: 'bank', catRaw: 'Same person transfer', date: d, desc: 'Transferência|FULANO DE TAL', category: 'Transferências', amount, kind });
   setData([own('sai', 'out', 3000), own('volta', 'in', 3000), own('sal', 'in', 5000)], bank);
   app.run(`db.income = { auto: true, months: {} }`);
-  assert.equal(cls('sai')[0].category, 'Transferência para conta própria');
+  assert.equal(cls('sai')[0].category, 'Movimentação entre contas');      // foi e voltou o mesmo valor: ida e volta
   assert.equal(cls('sai')[0].isPayment, true);                         // não é gasto
   assert.equal(app.run(`incomeFor(curYM()).bankIn`), 5000);           // 3.000 + 5.000 recebidos − 3.000 que só foram e voltaram
 });
@@ -708,4 +708,33 @@ test('dinheiro real: fatura que vence depois do fim do mês não sai do saldo de
   ], { cards: [{ id: 'c1', name: 'Cartão', close: shift(-5), due: shift(2), limit: 9000, available: 8300 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
   app.run(`db.income = { auto: true, months: {} }`);
   assert.equal(app.run(`billNow(context().cards[0]).closed`), false);
+});
+
+test('contas próprias pelo nome do titular, mesmo quando o banco manda como Pix comum', () => {
+  const d = shift(0), bank = { banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 0 }] };
+  setData([
+    // uma que o banco marca como mesma titularidade: ensina o nome
+    { id: 'm', cardId: 'b1', acct: 'bank', catRaw: 'Same person transfer', date: shift(-20), desc: 'Transferência Recebida|FULANO DE TAL SOUZA', category: 'Transferências', amount: 2000, kind: 'in' },
+    // as outras vêm como Pix comum, com o nome escrito de outro jeito
+    { id: 'p1', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: d, desc: 'Transferência enviada|Fulano de Tal Souza', category: 'Pix', amount: 1200, kind: 'out' },
+    { id: 'p2', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: d, desc: 'PIX - RECEBIDO 10/11 11:04 0001000912 FULANO DE', category: 'Pix', amount: 450, kind: 'in' },
+    // terceiro: continua normal
+    { id: 'x', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: d, desc: 'Transferência enviada|BELTRANA SILVA', category: 'Pix', amount: 80, kind: 'out' }
+  ], bank);
+  assert.equal(cls('p1')[0].category, 'Transferência para conta própria');   // não é gasto
+  assert.equal(cls('p1')[0].isPayment, true);
+  assert.equal(cls('p2')[0].category, 'Transferência de conta própria');
+  assert.equal(cls('x')[0].category, 'Pix');
+});
+
+test('ida e volta: saída e entrada de quase o mesmo valor em poucos dias não são gasto nem renda', () => {
+  const bank = { banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 0 }] };
+  setData([
+    { id: 'out', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: shift(-6), desc: 'Transferência enviada pelo Pix|CARTEIRA DIGITAL LTDA', category: 'Contas', amount: 7840.8, kind: 'out' },
+    { id: 'in', cardId: 'b1', acct: 'bank', catRaw: 'Transfer', date: shift(0), desc: 'Crédito em conta', category: 'Transferências', amount: 7840, kind: 'in' },
+    { id: 'big', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: shift(0), desc: 'Pix enviado|LOJA', category: 'Compras', amount: 250, kind: 'out' }
+  ], bank);
+  assert.equal(cls('out')[0].category, 'Movimentação entre contas');
+  assert.equal(cls('in')[0].category, 'Movimentação entre contas');
+  assert.equal(cls('big')[0].category, 'Compras');                       // abaixo de R$ 300 e sem par: segue normal
 });
