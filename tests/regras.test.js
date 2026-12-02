@@ -803,3 +803,13 @@ test('nome do período: pelo mês em que termina (10/11 a 9/12 = dezembro)', () 
   assert.equal(app.run('db.income.outside[0].since'), '2026-12');
   app.run(`db.income = { months: {} }`);
 });
+
+test('Faturas abre na fatura do mês do calendário, mesmo com o mês financeiro começando no dia 10', () => {
+  const due = shift(2);
+  setCard({ close: shift(-2), due }, [{ id: 'a', cardId: 'c1', date: shift(-10), desc: 'Compra', category: 'Compras', amount: 400, kind: 'out' }]);
+  app.run(`db.income = { monthStart: 28, months: {} }; ui.billCard = ''; ui.billKey = ''`);   // mês financeiro bem deslocado
+  app.run(`viewFaturas(context())`);
+  const key = app.run('ui.billKey'), cal = app.run('ymOf(today())'), open = app.run('billKeyFor(today(), context().cards[0])');
+  assert.equal(key, cal <= open ? cal : open);
+  app.run(`db.income = { months: {} }`);
+});
