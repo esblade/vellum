@@ -84,3 +84,13 @@ test('a função não conta financiamento de fatura como gasto, igual ao app', a
   const sum = fn.monthSummary(fn.classify(raw, {}), {}, '2026-11', false);
   assert.equal(sum.total, 500);
 });
+
+test('a função usa o mesmo mês financeiro do app', async () => {
+  const fn = await load();
+  assert.equal(fn.finYM('2027-01-04', 5), '2026-12');
+  assert.equal(fn.finYM('2026-12-05', 5), '2026-12');
+  assert.equal(fn.finYM('2026-12-04', 1), '2026-12');
+  const raw = [{ id: 'a', cardId: 'c', acct: 'card', date: '2027-01-03', desc: 'Mercado', category: 'Mercado', amount: 200, kind: 'out' }];
+  const s = { income: { monthStart: 5 } };
+  assert.equal(fn.monthSummary(fn.classify(raw, s), s, '2026-12', false).total, 200);
+});
