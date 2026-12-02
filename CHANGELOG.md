@@ -2,6 +2,12 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.5 — 02/12/2026
+- "Pelo dinheiro na conta" mostra, cartão por cartão, quais faturas está descontando, com o botão "já paguei".
+- "Já paguei": marque uma fatura paga por uma conta que o app não acompanha (no topo da Visão geral ou na tela Faturas). Ela sai do que falta pagar; dá para desmarcar.
+- Faturas fechadas mostram se foram pagas, pagas em parte ou se não há pagamento identificado, com quanto, quando e por onde (no cartão, pela conta corrente ou marcada por você).
+- O cartão na Visão geral mostra como ficou a fatura anterior (paga · valor, ou quanto foi pago).
+
 ## 1.19.4 — 02/12/2026
 - Transferências entre contas suas reconhecidas pelo nome do titular, mesmo quando o banco manda como Pix comum (o nome é aprendido das transferências que o banco marca como mesma titularidade). As saídas para contas suas deixam de contar como gasto.
 - Ida e volta: uma saída e uma entrada na conta com quase o mesmo valor (a partir de R$ 300), em até 10 dias, viram movimentação entre contas; nenhuma conta como gasto nem como renda.

@@ -738,3 +738,36 @@ test('ida e volta: saída e entrada de quase o mesmo valor em poucos dias não s
   assert.equal(cls('in')[0].category, 'Movimentação entre contas');
   assert.equal(cls('big')[0].category, 'Compras');                       // abaixo de R$ 300 e sem par: segue normal
 });
+
+test('"já paguei": fatura paga por uma conta que o app não vê sai do dinheiro a pagar', () => {
+  const tx = [{ id: 'old', cardId: 'c1', date: shift(-12), desc: 'Compra', category: 'Compras', amount: 488.25, kind: 'out' }];
+  setCard({ close: shift(-5), due: shift(2) }, tx);
+  let b = billNow();
+  assert.equal(b.closed, true);
+  assert.equal(b.amount, 488.25);
+  app.run(`togglePaid('c1', ${JSON.stringify(b.key)})`);
+  b = billNow();
+  assert.equal(b.closed, false);                          // a fechada saiu; agora mostra a aberta
+  app.run(`togglePaid('c1', ${JSON.stringify(app.run('ymOf(' + JSON.stringify(shift(2)) + ')'))})`);   // desmarca
+  assert.equal(billNow().closed, true);
+});
+
+test('pagamento da fatura: paga, paga em parte ou pela conta corrente aparece na fatura e no cartão', () => {
+  // a anterior fechou há 20 dias e venceu há 12
+  const card = { close: shift(-20), due: shift(-12) };
+  const base = [
+    { id: 'pp', cardId: 'c1', date: shift(-60), desc: 'Compra antiga', category: 'Compras', amount: 200, kind: 'out' },
+    { id: 'p1', cardId: 'c1', date: shift(-30), desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' },
+    { id: 'a1', cardId: 'c1', date: shift(-2), desc: 'Padaria', category: 'Alimentação', amount: 50, kind: 'out' }
+  ];
+  const pay = () => plain(app.run(`(() => { const c = context().cards[0], k = addM(billNow(c).B.open, -1); const p = billPayment(c, k); return { ...p, st: payState(p), tile: accountsPanel(context(), curYM()).replace(/<[^>]+>/g, ' ') }; })()`));
+  setCard(card, [...base, { id: 'pg', cardId: 'c1', date: shift(-13), desc: 'Pagamento recebido', category: 'Pix', amount: 1000, kind: 'in' }]);
+  let p = pay();
+  assert.equal(p.st, 'paid'); assert.equal(p.how, 'no cartão'); assert.match(p.tile, /paga · R\$\s?1\.000/);
+  setCard(card, [...base, { id: 'pg', cardId: 'c1', date: shift(-13), desc: 'Pagamento recebido', category: 'Pix', amount: 400, kind: 'in' }]);
+  p = pay();
+  assert.equal(p.st, 'part'); assert.equal(p.paid, 400);
+  setCard(card, [...base, { id: 'pgb', cardId: 'b1', acct: 'bank', catRaw: 'Credit card payment', date: shift(-13), desc: 'PAGAMENTO FATURA', category: 'Outros', amount: 1000, kind: 'out' }]);
+  p = pay();
+  assert.equal(p.st, 'paid'); assert.equal(p.how, 'pela conta corrente');
+});
