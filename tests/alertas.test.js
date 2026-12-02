@@ -113,3 +113,10 @@ test('a função reconhece contas próprias pelo nome e ida e volta, igual ao ap
   const sum = fn.monthSummary(fn.classify(raw, {}), {}, '2026-11', true);
   assert.equal(sum.total, 0);   // nenhum desses é gasto
 });
+
+test('a função usa o mesmo nome de período do app', async () => {
+  const fn = await load();
+  assert.equal(fn.finYM('2026-11-10', 10, true), '2026-12');
+  assert.equal(fn.finYM('2026-12-09', 10, true), '2026-12');
+  assert.equal(fn.finYM('2026-12-09', 10, false), '2026-11');
+});

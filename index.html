@@ -948,6 +948,7 @@ dialog::backdrop{background:rgba(13,12,19,.6);backdrop-filter:blur(3px)}
         <section class="aj-card" id="aj-mes">
           <header class="aj-head"><span class="aj-ico" data-ic="cal"></span><div><h2>Seu mês</h2><p>Em que dia o seu mês financeiro começa. Com o dia 5, o mês de dezembro vai de 5/12 a 4/1.</p></div></header>
           <label>O mês começa no dia<select id="fMonthStart"></select></label>
+          <label id="monthNameWrap">Nome do período<select id="fMonthName"></select></label>
           <div id="monthStartHint"></div>
         </section>
         <section class="aj-card" id="aj-aparencia">
@@ -1127,9 +1128,12 @@ const ymOf = d => String(d || '').slice(0, 7);
 // Mês financeiro: começa no dia escolhido em Ajustes (1 = mês do calendário). Com início no dia 5, o "mês de
 // dezembro" vai de 5/12 a 4/1. Vale para gastos, renda e análises; faturas seguem o ciclo de cada cartão.
 const monthStart = () => { try { return Math.min(28, Math.max(1, Math.round(+db?.income?.monthStart || 1))); } catch { return 1; } };
-const finYM = d => { const str = String(d || ''); if (str.length < 10) return ymOf(str); const s0 = monthStart(); return s0 === 1 || +str.slice(8, 10) >= s0 ? ymOf(str) : addM(ymOf(str), -1); };
-const finStart = ym => `${ym}-${pad(monthStart())}`;
-const finEnd = ym => { const [y, m] = addM(ym, 1).split('-').map(Number); return iso(new Date(y, m - 1, monthStart() - 1)); };
+// Nome do período: pelo mês em que começa (10/11 a 9/12 = novembro) ou pelo mês em que termina (= dezembro).
+const nameByEnd = () => { try { return monthStart() > 1 && db?.income?.monthName === 'end'; } catch { return false; } };
+const finYM = d => { const str = String(d || ''); if (str.length < 10) return ymOf(str); const s0 = monthStart(); if (s0 === 1) return ymOf(str);
+  const base = +str.slice(8, 10) >= s0 ? ymOf(str) : addM(ymOf(str), -1); return nameByEnd() ? addM(base, 1) : base; };
+const finStart = ym => `${nameByEnd() ? addM(ym, -1) : ym}-${pad(monthStart())}`;
+const finEnd = ym => { const [y, m, d] = finStart(addM(ym, 1)).split('-').map(Number); return iso(new Date(y, m - 1, d - 1)); };
 const finDays = ym => monthStart() === 1 ? dim(ym) : Math.round((Date.parse(finStart(addM(ym, 1)) + 'T12:00:00') - Date.parse(finStart(ym) + 'T12:00:00')) / 864e5);
 const finDay = (d, ym) => Math.round((Date.parse(d + 'T12:00:00') - Date.parse(finStart(ym) + 'T12:00:00')) / 864e5) + 1;
 const finRange = ym => monthStart() === 1 ? '' : `${+finStart(ym).slice(8, 10)}/${+finStart(ym).slice(5, 7)} a ${+finEnd(ym).slice(8, 10)}/${+finEnd(ym).slice(5, 7)}`;
@@ -2167,6 +2171,18 @@ function salaryDay(){
   for (const t of allTx()) if (isBankIncome(t) && t.date >= since && looksSalary(t)) { const d = Math.min(28, +t.date.slice(8, 10)); days[d] = (days[d] || 0) + t.amount; }
   const best = Object.entries(days).sort((a, b) => b[1] - a[1])[0];
   return best ? +best[0] : 0;
+}
+// Trocar o nome do período muda a "chave" de cada mês em um: leva junto as entradas extras e os inícios das rendas.
+function setMonthName(v){
+  const inc = db.income || (db.income = { sources:[], months:{} });
+  const was = nameByEnd() ? 'end' : 'start'; if (v === was) return;
+  const shift = v === 'end' ? 1 : -1, mv = ym => /^\d{4}-\d{2}$/.test(ym || '') ? addM(ym, shift) : ym;
+  if (monthStart() > 1) {
+    inc.months = Object.fromEntries(Object.entries(inc.months || {}).map(([k, x]) => [mv(k), x]));
+    for (const l of [inc.sources, inc.outside]) for (const x of l || []) if (x.since) x.since = mv(x.since);
+  }
+  inc.monthName = v; saveDb('income'); ui.month = curYM(); fillCfg(); render();
+  toast(v === 'end' ? 'O período agora tem o nome do mês em que termina.' : 'O período agora tem o nome do mês em que começa.');
 }
 function setMonthStart(d){
   const inc = db.income || (db.income = { sources:[], months:{} });
@@ -4027,6 +4043,9 @@ function fillCfg(){
   $('#fTheme').value = themePref();
   $('#fMonthStart').innerHTML = Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${monthStart() === i + 1 ? 'selected' : ''}>${i + 1 === 1 ? '1 (mês do calendário)' : 'Dia ' + (i + 1)}</option>`).join('');
   const sd = salaryDay();
+  { const s0 = monthStart(), ex = s0 > 1 ? `${s0}/11 a ${s0 - 1}/12` : '';
+    $('#monthNameWrap').hidden = s0 === 1;
+    $('#fMonthName').innerHTML = `<option value="start" ${nameByEnd() ? '' : 'selected'}>Mês em que começa (${ex} = novembro)</option><option value="end" ${nameByEnd() ? 'selected' : ''}>Mês em que termina (${ex} = dezembro)</option>`; }
   $('#monthStartHint').innerHTML = sd && sd !== monthStart() ? `<p class="hint">Seu salário costuma cair por volta do dia <b>${sd}</b>. <button class="link" type="button" data-action="usesalaryday" data-day="${sd}">Começar o mês no dia ${sd}</button></p>`
     : `<p class="hint">Quem recebe salário pode começar o mês no dia em que ele cai. Quem recebe ao longo do mês pode deixar no dia 1.</p>`;
   renderVersion();
@@ -4061,6 +4080,7 @@ $('#btnSave').addEventListener('click', () => {
   saveCfg(next);
 });
 $('#fMonthStart').addEventListener('change', e => setMonthStart(+e.target.value));
+$('#fMonthName').addEventListener('change', e => setMonthName(e.target.value));
 $('#fTheme').addEventListener('change', e => { prefs.theme = e.target.value; store.set(K.prefs, prefs); applyTheme(); render(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (themePref() === 'auto') { applyTheme(); render(); } });
 $('#btnCancel').addEventListener('click', () => { fillCfg(); toast('Alterações desfeitas.'); });
