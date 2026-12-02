@@ -813,3 +813,18 @@ test('Faturas abre na fatura do mês do calendário, mesmo com o mês financeiro
   assert.equal(key, cal <= open ? cal : open);
   app.run(`db.income = { months: {} }`);
 });
+
+test('ao abrir com dados antigos, o topo avisa que está atualizando com o banco e os valores podem mudar', () => {
+  const d = shift(0);
+  setData([{ id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' }],
+    { banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 5000 }] });
+  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
+  const hero = () => app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`);
+  app.run(`data.syncedAt = new Date(Date.now() - 3 * 3600e3).toISOString(); busy = true`);
+  assert.match(hero(), /Atualizando com o banco/);
+  app.run(`busy = false`);
+  assert.doesNotMatch(hero(), /Atualizando com o banco/);
+  app.run(`data.syncedAt = new Date().toISOString(); busy = true`);
+  assert.doesNotMatch(hero(), /Atualizando com o banco/);
+  app.run(`busy = false`);
+});

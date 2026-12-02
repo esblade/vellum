@@ -628,6 +628,10 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .cc3-pay.part{color:var(--warn)}
 .cc3-pay.none{color:var(--danger)}
 
+/* Valores antigos enquanto atualiza */
+.hf-old{opacity:.55;transition:opacity .3s}
+.hf-upd{background:rgba(255,255,255,.12);color:#fff}
+
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
 .banner.err{background:var(--danger-soft)}
@@ -2772,7 +2776,10 @@ function realCash(c, S, I){
   const exp = I.expected || 0, fixed = S.pendingTotal || 0;
   return { bal, exp, cards, items, fixed, end, cash: bal + exp - cards - fixed };
 }
+// Dados da última atualização (mais de 15 min) sendo trocados pelos do banco agora: os valores ainda podem mudar.
+const staleNow = () => busy && !!data?.syncedAt && Date.now() - new Date(data.syncedAt).getTime() > 15 * 60 * 1000;
 function heroFree(P, S, I, c){
+  const stale = P.isCur && staleNow();
   const ym = ui.month, isCur = P.isCur, end = finDays(ym), endTxt = shortDate(finEnd(ym));
   const fixedAll = S.fixedTotal + S.pendingTotal;
   const budgetLeft = I.total - fixedAll - S.varTotal;
@@ -2789,8 +2796,8 @@ function heroFree(P, S, I, c){
   const withExp = isCur && I.expected > 0;
   const main = isCur
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
-       <span class="hero-val num${left < 0 ? ' neg-h' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
-       ${pill}
+       <span class="hero-val num${left < 0 ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
+       ${stale ? `<span class="pill hf-upd">Atualizando com o banco… estes valores são de ${new Date(data.syncedAt).toLocaleString('pt-BR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }).replace('.', '')} e podem mudar</span>` : pill}
        ${byCash ? `<span class="hero-sub">Limitado ao dinheiro que você tem: saldo ${money0(R.bal)}${R.exp ? ` + previsto ${money0(R.exp)}` : ''} − faturas que vencem até ${shortDate(R.end)} ${money0(R.cards)}${R.fixed ? ` − contas que ainda vão cair ${money0(R.fixed)}` : ''} = <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>. Pelo orçamento sobrariam ${money0(budgetLeft)}.</span>
        <span class="hero-sub hf-bills">${R.items.map(x => `<span>${esc(x.card.name)} <b>${money0(x.amount)}</b> · vence ${shortDate(x.due)} <button class="hf-paid" type="button" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" title="Se você já pagou por uma conta que o app não acompanha">já paguei</button></span>`).join('')}</span>` : ''}
        <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
@@ -2801,7 +2808,7 @@ function heroFree(P, S, I, c){
   const calc = (op, name, val, sub = '', color = '') => `<div class="hf-c"><span>${op}</span><span>${color ? `<i style="background:${color}"></i>` : ''}${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num">${val}</b></div>`;
   return `<section class="hero">
     <div class="hero-main">${main}</div>
-    <div class="hero-inc">
+    <div class="hero-inc${stale ? ' hf-old' : ''}">
       <div class="hero-row"><span>Renda de ${esc(mName(ym))}${withExp ? ' (com previstos)' : ''}</span><button class="hero-link" type="button" data-action="income">${ic('edit')}Editar renda</button></div>
       <b class="hero-inc-val num">${money(I.total)}</b>
       <div class="hf-bar" role="img" aria-label="Divisão da renda"><span style="width:${w(fixedAll)}%;background:rgba(255,255,255,.5)"></span><span style="width:${w(S.varTotal)}%;background:#B7A8FF"></span><span style="width:${w(Math.max(0, left))}%;background:var(--lime)"></span></div>

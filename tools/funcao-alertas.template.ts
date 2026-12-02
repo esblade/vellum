@@ -71,6 +71,9 @@ export function normTx(x, cardId, acct = 'card'){
     instT: inst ? m.totalInstallments : 0,
     billMonth: m.billForecastDate ? String(m.billForecastDate).slice(0, 7) : (m.billPostDate ? String(m.billPostDate).slice(0, 7) : ''),
     mcc: m.payeeMCC || null,
+    // Mesmos campos do app: sem eles, ao regravar a transação, a parcela perdia a fatura e o cartão o final.
+    cardNumber: m.cardNumber ? String(m.cardNumber).replace(/\D/g, '').slice(-4) || null : null,
+    billId: m.billId || x.billId || null,
     isPayment: x.operationType === 'PAGAMENTO_FATURA' || x.category === 'Credit card payment'
   };
 }
