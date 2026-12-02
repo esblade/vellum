@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.2 — 02/12/2026
+- "Ainda dá para gastar" nunca passa do dinheiro que existe de verdade: saldo nas contas + renda prevista − faturas dos cartões − contas que ainda vão cair. Quando isso é menor que a sobra do orçamento, o topo mostra esse valor e a conta.
+- Renda: dinheiro mandado para uma conta sua fora do app ("Transferência para conta própria") não é gasto e desconta o que voltar dessas contas, para uma reserva que vai e volta não virar renda. Vale também para os avisos.
+
 ## 1.19.1 — 02/12/2026
 - Renda: transferência recebida de uma conta sua que não está no app (ex.: o salário cai em outra conta e você manda para a conectada) agora conta como renda, na categoria "Transferência de conta própria". Só continua como movimentação entre contas quando a saída aparece em outra conta conectada. Resgate e aplicação seguem fora da renda.
 

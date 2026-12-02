@@ -663,3 +663,26 @@ test('transferência de conta própria que não está no app conta como renda; e
   app.run(`db.income = { auto: true, months: {} }`);
   assert.equal(cls('rg')[0].category, 'Movimentação entre contas');
 });
+
+test('mandar para uma conta própria fora do app e trazer de volta não vira renda', () => {
+  const d = shift(0), bank = { banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 0 }] };
+  const own = (id, kind, amount) => ({ id, cardId: 'b1', acct: 'bank', catRaw: 'Same person transfer', date: d, desc: 'Transferência|FULANO DE TAL', category: 'Transferências', amount, kind });
+  setData([own('sai', 'out', 3000), own('volta', 'in', 3000), own('sal', 'in', 5000)], bank);
+  app.run(`db.income = { auto: true, months: {} }`);
+  assert.equal(cls('sai')[0].category, 'Transferência para conta própria');
+  assert.equal(cls('sai')[0].isPayment, true);                         // não é gasto
+  assert.equal(app.run(`incomeFor(curYM()).bankIn`), 5000);           // 3.000 + 5.000 recebidos − 3.000 que só foram e voltaram
+});
+
+test('Ainda dá para gastar nunca passa do dinheiro que existe de verdade', () => {
+  const d = shift(0);
+  setData([
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 10000, kind: 'in' },
+    { id: 'm', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' }
+  ], { cards: [{ id: 'c1', name: 'Cartão', close: shift(10), due: shift(17), limit: 9000, available: 5000 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
+  app.run(`db.income = { auto: true, months: {} }`);
+  const txt = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
+  // pelo orçamento sobrariam 9.000 (10.000 − 1.000), mas na conta há 2.000 e a fatura aberta é de 1.000
+  assert.match(txt, /Limitado ao dinheiro que você tem/);
+  assert.match(txt, /Pelo dinheiro na conta[\s\S]*?R\$\s?1\.000,00/);
+});

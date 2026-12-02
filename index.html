@@ -1005,12 +1005,15 @@ const INTERNAL = 'Movimentação entre contas';
 // Transferência recebida de uma conta sua que não está no app (ex.: o salário cai em outra conta e você manda
 // para a conectada): para o app, é dinheiro entrando, então conta como renda.
 const OWN_IN = 'Transferência de conta própria';
+// O caminho contrário: dinheiro mandado para uma conta sua fora do app. Não é gasto, e desconta da renda
+// que voltar dessas contas (senão mandar e trazer de volta a mesma reserva viraria "renda").
+const OWN_OUT = 'Transferência para conta própria';
 const LOAN_IN = 'Empréstimo recebido';
 // Financiamento (parcelamento) de uma fatura antiga: é pagamento de dívida, não compra nova. As compras daquela
 // fatura já contaram quando foram feitas; e o banco não cobra essas linhas na fatura atual.
 const BILL_FIN = 'Financiamento de fatura';
 const looksBillFinancing = t => t.kind === 'out' && t.acct !== 'bank' && /\b(financiamento|financ|parcelamento|parcel|parc)\s*(de\s*|da\s*)?fatu/.test(t.key || '');
-const NOT_SPEND = [PAYMENT, INTERNAL, LOAN_IN, BILL_FIN];
+const NOT_SPEND = [PAYMENT, INTERNAL, LOAN_IN, BILL_FIN, OWN_OUT];
 const CAT = {
   'Groceries':'Mercado','Food and drinks':'Alimentação','Eating out':'Restaurantes','Food delivery':'Delivery',
   'Transportation':'Transporte','Taxi and ride-hailing':'Transporte por app','Ride hailing':'Transporte por app','Public transportation':'Transporte público',
@@ -2032,6 +2035,8 @@ function allTx(){
   const purchaseDated = new Set(Object.entries(instGroups).filter(([, l]) => new Set(l.map(t => t.instN)).size >= 2 && new Set(l.map(t => t.date)).size === 1).map(([k]) => k));
   const bankOuts = raw.filter(o => o.acct === 'bank' && o.kind === 'out');
   const fromTracked = t => bankOuts.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
+  const bankIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in');
+  const toTracked = t => bankIns.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
   return raw.flatMap(t0 => {
     const t = { ...t0 };
     if (t.inst && !t.instT) { const m = String(t.inst).match(/(\d+)\/(\d+)/); if (m) { t.instN = +m[1]; t.instT = +m[2]; } }
@@ -2044,7 +2049,7 @@ function allTx(){
     if (t.acct === 'bank' && !t.isPayment) {
       if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
-      else if (looksInternal(t)) t.category = t.kind === 'in' && looksOwnTransfer(t) && !fromTracked(t) ? OWN_IN : INTERNAL;
+      else if (looksInternal(t)) t.category = !looksOwnTransfer(t) ? INTERNAL : t.kind === 'in' ? (fromTracked(t) ? INTERNAL : OWN_IN) : (toTracked(t) ? INTERNAL : OWN_OUT);
     }
     else if (!t.isPayment && (looksLikeBillPayment(t) || paysABill(t))) t.category = PAYMENT;
     else if (!t.isPayment && looksBillFinancing(t)) t.category = BILL_FIN;
@@ -2143,7 +2148,11 @@ function incomeFor(ym){
   const inc = db.income || {}, m = (inc.months || {})[ym] || {};
   const sources = incomeSources();
   const fixed = sources.filter(x => !x.since || ym >= x.since).reduce((s, x) => s + (+x.amount || 0), 0);
-  const auto = incomeAuto(), bankList = auto ? (bankIncomeByMonth()[ym] || []) : [], bankIn = sum(bankList);
+  const auto = incomeAuto(), bankList = auto ? (bankIncomeByMonth()[ym] || []) : [];
+  // Dinheiro que voltou de uma conta sua fora do app só conta como renda no que passar do que foi mandado para lá no mês.
+  const ownIn = sum(bankList.filter(t => t.category === OWN_IN));
+  const ownOut = auto ? sum(allTx().filter(t => t.acct === 'bank' && t.category === OWN_OUT && !t.ignored && finYM(t.date) === ym)) : 0;
+  const ownBack = Math.min(ownIn, ownOut), bankIn = sum(bankList) - ownBack;
   const base = auto ? bankIn : m.override != null ? +m.override || 0 : fixed;
   // Entradas extras do mês valem nos dois modos. No automático, "rendas fora das contas conectadas" (fixas) também somam.
   const extras = (m.extras || []).reduce((s, x) => s + (+x.amount || 0), 0);
@@ -2153,7 +2162,7 @@ function incomeFor(ym){
   const manualIn = db.manual.filter(t => t.kind === 'in' && !db.overrides[t.id]?.ignored && finYM(t.date) === ym).reduce((s, t) => s + t.amount, 0);
   const expectedList = auto ? expectedIncome(ym) : [], expected = sum(expectedList);
   const received = base + outside + extras + manualIn;
-  return { base, auto, bankList, bankIn, sources, outsideList, outside, extrasList: m.extras || [], extras, manualIn, received, expected, expectedList,
+  return { base, auto, bankList, bankIn, ownBack, sources, outsideList, outside, extrasList: m.extras || [], extras, manualIn, received, expected, expectedList,
     total: received + expected, set: received + expected > 0 };
 }
 
@@ -2586,7 +2595,7 @@ function viewInicio(c){
   const useFree = ui.card === 'all' && I.set;
 
   // Topo: quanto ainda dá para gastar (com renda) ou quanto já foi (sem renda / um cartão só)
-  let h = useFree ? heroFree(P, S, I) : heroHtml(P, nextTotal);
+  let h = useFree ? heroFree(P, S, I, c) : heroHtml(P, nextTotal);
 
   // Quadros: dia a dia, contas fixas, orçamento (ou previsão) e o próximo mês
   const varPrev = sum(sameP(Sp.variable)), dVar = varPrev > 0 ? (S.varTotal - varPrev) / varPrev * 100 : null;
@@ -2698,10 +2707,21 @@ function upcoming(c, S){
 }
 
 // Topo com renda: renda − contas fixas = o que sobra para o dia a dia; quanto disso ainda dá para gastar.
-function heroFree(P, S, I){
+// Dinheiro de verdade: saldo nas contas + renda que ainda vai cair − faturas dos cartões − contas fixas que ainda vão cair.
+function realCash(c, S, I){
+  if (!c || ui.card !== 'all' || !c.banks.length || c.banks.every(b => b.balance == null)) return null;
+  const bal = c.banks.reduce((s, b) => s + (+b.balance || 0), 0);
+  let cards = 0; for (const card of c.cards) { const bn = billNow(card); cards += Math.max(0, bn.amount) + (bn.closed ? Math.max(0, bn.B.balanceOf(bn.B.open)) : 0); }
+  const exp = I.expected || 0, fixed = S.pendingTotal || 0;
+  return { bal, exp, cards, fixed, cash: bal + exp - cards - fixed };
+}
+function heroFree(P, S, I, c){
   const ym = ui.month, isCur = P.isCur, end = finDays(ym), endTxt = shortDate(finEnd(ym));
   const fixedAll = S.fixedTotal + S.pendingTotal;
-  const left = I.total - fixedAll - S.varTotal;
+  const budgetLeft = I.total - fixedAll - S.varTotal;
+  // O que sobra do orçamento nunca pode passar do dinheiro que você tem de verdade.
+  const R = P.isCur ? realCash(c, S, I) : null, byCash = !!R && R.cash < budgetLeft;
+  const left = byCash ? R.cash : budgetLeft;
   const daysLeft = Math.max(1, end - P.day + 1);
   const endLeft = I.total - (isCur ? P.projection : P.total + (S.loanOut || 0));
   const base = Math.max(I.total, fixedAll + S.varTotal) || 1, w = v => Math.max(0, v / base * 100).toFixed(1);
@@ -2714,6 +2734,7 @@ function heroFree(P, S, I){
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${pill}
+       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro que você tem: saldo ${money0(R.bal)}${R.exp ? ` + previsto ${money0(R.exp)}` : ''} − faturas dos cartões ${money0(R.cards)}${R.fixed ? ` − contas que ainda vão cair ${money0(R.fixed)}` : ''} = <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>. Pelo orçamento sobrariam ${money0(budgetLeft)}.</span>` : ''}
        <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
@@ -2732,7 +2753,8 @@ function heroFree(P, S, I){
         ${calc('−', 'Contas fixas e parcelas pagas', money(S.fixedTotal), '', 'rgba(255,255,255,.5)')}
         ${S.pendingTotal ? calc('−', 'Contas fixas que ainda vão cair', money(S.pendingTotal), plural(S.pending.length, 'conta', 'contas'), 'rgba(255,255,255,.3)') : ''}
         ${calc('−', 'Dia a dia', money(S.varTotal), '', '#B7A8FF')}
-        <div class="hf-c hf-total"><span>=</span><span>${left >= 0 ? (isCur ? 'Ainda dá para gastar' : 'Sobrou') : 'Passou da renda'}</span><b class="num">${left < 0 ? '−' : ''}${money(Math.abs(left))}</b></div>
+        <div class="hf-c hf-total"><span>=</span><span>${budgetLeft >= 0 ? (isCur ? (byCash ? 'Sobra pelo orçamento' : 'Ainda dá para gastar') : 'Sobrou') : 'Passou da renda'}</span><b class="num">${budgetLeft < 0 ? '−' : ''}${money(Math.abs(budgetLeft))}</b></div>
+        ${byCash ? `<div class="hf-c hf-total"><span>≤</span><span>Pelo dinheiro na conta<small>saldo − faturas − contas a cair${R.exp ? ' + previsto' : ''}</small></span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>` : ''}
       </div>
     </div>
   </section>`;
