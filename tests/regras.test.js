@@ -771,3 +771,17 @@ test('pagamento da fatura: paga, paga em parte ou pela conta corrente aparece na
   p = pay();
   assert.equal(p.st, 'paid'); assert.equal(p.how, 'pela conta corrente');
 });
+
+test('fatura paga lista o pagamento junto dos lançamentos', () => {
+  setCard({ close: shift(-20), due: shift(-12) }, [
+    { id: 'pp', cardId: 'c1', date: shift(-60), desc: 'Compra antiga', category: 'Compras', amount: 200, kind: 'out' },
+    { id: 'p1', cardId: 'c1', date: shift(-30), desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' },
+    { id: 'pg', cardId: 'c1', date: shift(-13), desc: 'Pagamento recebido', category: 'Pix', amount: 1000, kind: 'in' }
+  ]);
+  const key = app.run(`addM(billNow(context().cards[0]).B.open, -1)`);
+  app.run(`ui.billCard = 'c1'; ui.billKey = ${JSON.stringify(key)}`);
+  const html = app.run(`viewFaturas(context())`).replace(/<[^>]+>/g, ' ');
+  assert.match(html, /Fatura paga/);
+  assert.match(html, /Pagamentos desta fatura/);
+  assert.match(html, /Pagamento recebido[\s\S]*?crédito no cartão/);
+});
