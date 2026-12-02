@@ -2,6 +2,12 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.0 — 02/12/2026
+- Mês financeiro: em Ajustes → Seu mês, escolha em que dia o seu mês começa (ex.: dia 5, quando cai o salário). Com o dia 5, o mês de dezembro vai de 5/12 a 4/1, para gastos, renda, orçamento, relatórios e avisos. O padrão continua o dia 1 (mês do calendário).
+- O app sugere o dia pelo dia em que o salário costuma cair. O seletor de mês mostra o período quando o mês não começa no dia 1.
+- Faturas continuam no ciclo de cada cartão.
+- Avisos no celular: passam a somar também as rendas de fora das contas e as entradas extras, como no app.
+
 ## 1.18.3 — 01/12/2026
 - Renda: "rendas que não caem nas contas conectadas" e rendas fixas do modo manual passam a contar a partir do mês em que foram cadastradas, e não nos meses anteriores. As rendas fixas antigas continuam valendo como antes.
 

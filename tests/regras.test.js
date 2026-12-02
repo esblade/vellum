@@ -620,3 +620,27 @@ test('renda que se repete conta a partir do mês em que foi cadastrada, não par
   assert.equal(app.run(`incomeFor(${JSON.stringify(now)}).base`), 6000);
   assert.equal(app.run(`incomeFor(${JSON.stringify(prev)}).base`), 5000);
 });
+
+test('mês financeiro: com início no dia 5, dezembro vai de 5/12 a 4/1', () => {
+  setData([]);
+  app.run(`db.income = { monthStart: 5, months: {} }`);
+  const f = app.run('finYM');
+  assert.equal(f('2026-12-05'), '2026-12');
+  assert.equal(f('2027-01-04'), '2026-12');   // ainda é o mês de dezembro
+  assert.equal(f('2026-12-04'), '2026-11');   // antes do dia 5: mês anterior
+  assert.equal(f('2026-12'), '2026-12');      // só mês e ano: fica como está
+  assert.equal(app.run(`finDays('2026-12')`), 31);
+  assert.equal(app.run(`finEnd('2026-12')`), '2027-01-04');
+  assert.equal(app.run(`finRange('2026-12')`), '5/12 a 4/1');
+  // gasto e renda caem no mês financeiro
+  const d0 = app.run('finStart(curYM())');
+  setData([
+    { id: 'g', cardId: 'c1', date: d0, desc: 'Mercado', category: 'Mercado', amount: 100, kind: 'out' },
+    { id: 's', cardId: 'b', acct: 'bank', catRaw: 'Salary', date: d0, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' }
+  ], { banks: [{ id: 'b', type: 'bank', name: 'Conta', balance: 0 }] });
+  app.run(`db.income = { monthStart: 5, auto: true, months: {} }`);
+  assert.equal(app.run(`sum(spendIn(context(), curYM()))`), 100);
+  assert.equal(app.run(`incomeFor(curYM()).bankIn`), 5000);
+  app.run(`db.income = { months: {} }`);                     // volta ao calendário
+  assert.equal(app.run(`finYM('2026-12-04')`), '2026-12');
+});

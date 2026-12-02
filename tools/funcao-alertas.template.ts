@@ -31,6 +31,10 @@ const looksLikeBillPayment = t => t.kind === 'in' && t.cardId !== 'manual' &&
   (/\b(pagamento|pagto|pgto|pag fatura)\b/.test(t.key) || ['Pix', 'Transferências'].includes(t.category));
 const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00') - Date.parse(b + 'T12:00:00')) / 864e5);
 const ymOf = d => String(d || '').slice(0, 7);
+// Mês financeiro (igual ao app): começa no dia escolhido em Ajustes (income.monthStart; 1 = calendário).
+const startOf = s => Math.min(28, Math.max(1, Math.round(+s?.income?.monthStart || 1)));
+const prevYM = ym => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 2, 1)); return d.toISOString().slice(0, 7); };
+export const finYM = (d, st = 1) => { const str = String(d || ''); if (str.length < 10 || st === 1) return ymOf(str); return +str.slice(8, 10) >= st ? ymOf(str) : prevYM(ymOf(str)); };
 
 // Data no fuso de Brasília (igual ao app): só a data fica como veio; com horário, converte.
 export function txDate(v){
@@ -69,7 +73,7 @@ export function classify(raw, s){
   return raw.flatMap(t0 => {
     const t = { ...t0 };
     t.key = normDesc(t.desc);
-    t.cm = t.instT > 1 && t.billMonth ? t.billMonth : ymOf(t.date);
+    t.cm = t.instT > 1 && t.billMonth ? t.billMonth : finYM(t.date, startOf(s));
     if (t.acct === 'bank' && !t.isPayment) {
       if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
@@ -99,13 +103,17 @@ export function monthSummary(tx, s, ym, hasBank){
   for (const t of spend) byCat[t.category] = (byCat[t.category] || 0) + t.amount;
   const inc = s.income || {};
   const auto = hasBank && inc.auto !== false;
-  const manualIn = (s.manual || []).filter(t => t.kind === 'in' && !s.overrides?.[t.id]?.ignored && ymOf(t.date) === ym).reduce((a, t) => a + t.amount, 0);
+  const st = startOf(s);
+  const manualIn = (s.manual || []).filter(t => t.kind === 'in' && !s.overrides?.[t.id]?.ignored && finYM(t.date, st) === ym).reduce((a, t) => a + t.amount, 0);
   let income;
-  if (auto) income = tx.filter(t => isBankIncome(t) && ymOf(t.date) === ym).reduce((a, t) => a + t.amount, 0) + manualIn;
+  // Automático: o que entrou na conta + rendas de fora das contas (a partir do mês em que foram cadastradas) + extras do mês.
+  const extras = (((inc.months || {})[ym] || {}).extras || []).reduce((a, x) => a + (+x.amount || 0), 0);
+  if (auto) income = tx.filter(t => isBankIncome(t) && finYM(t.date, st) === ym).reduce((a, t) => a + t.amount, 0) + manualIn + extras
+    + (inc.outside || []).filter(x => ym >= (x.since || '2026-12')).reduce((a, x) => a + (+x.amount || 0), 0);
   else {
     const m = (inc.months || {})[ym] || {};
     const sources = Array.isArray(inc.sources) ? inc.sources : (inc.base > 0 ? [{ amount: inc.base }] : []);
-    const fixed = sources.reduce((a, x) => a + (+x.amount || 0), 0);
+    const fixed = sources.filter(x => !x.since || ym >= x.since).reduce((a, x) => a + (+x.amount || 0), 0);
     income = (m.override != null ? +m.override || 0 : fixed) + (m.extras || []).reduce((a, x) => a + (+x.amount || 0), 0) + manualIn;
   }
   return { total: spend.reduce((a, t) => a + t.amount, 0), byCat, income };
@@ -205,7 +213,7 @@ async function handle(req){
       const { data: rows } = await sb.from('user_settings').select('key, value').eq('user_id', uid);
       const s = Object.fromEntries((rows || []).map(r => [r.key, r.value]));
       if (s.notify && s.notify.enabled === false) continue;
-      const ym = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 7);   // horário de Brasília
+      const ym = finYM(new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), startOf(s));   // horário de Brasília, mês financeiro
       let hasBank = false;
       // Compras novas na Pluggy (as credenciais ficam na conta da pessoa) e gravação na tabela de transações.
       if (s.cfg?.itemIds?.length) {
