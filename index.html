@@ -616,6 +616,18 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .mswitch span{display:flex;flex-direction:column;align-items:center;line-height:1.15}
 .mrange{font-size:.66rem;font-weight:600;color:var(--muted);font-family:var(--font)}
 
+/* Faturas no "dinheiro real" */
+.hf-bills{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+.hf-bills>span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hf-paid{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:99px;font:inherit;font-size:.7rem;font-weight:600;padding:2px 9px;cursor:pointer}
+.hf-paid:hover{background:rgba(255,255,255,.24)}
+
+/* Pagamento no cartão */
+.cc3-pay{font-weight:600}
+.cc3-pay.paid{color:var(--ok)}
+.cc3-pay.part{color:var(--warn)}
+.cc3-pay.none{color:var(--danger)}
+
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
 .banner.err{background:var(--danger-soft)}
@@ -2558,13 +2570,13 @@ function openCard(id){
     <div class="dlg-actions"><button class="link" type="submit" value="reset">Voltar ao automático</button>
       <div class="right"><button class="btn ghost" type="submit" value="cancel">Cancelar</button><button class="btn" type="submit" value="save">Salvar</button></div></div>`,
   (f, act) => {
-    if (act === 'reset') delete db.cardPrefs[id];
+    if (act === 'reset') { if (p.paid?.length) db.cardPrefs[id] = { paid: p.paid }; else delete db.cardPrefs[id]; }
     else {
       const name = String(f.get('name') || '').trim();
       const num = String(f.get('number') || '').replace(/\D/g, '');
       if (num && num.length !== 4) { toast('O final do cartão tem 4 números.'); return false; }
-      const next = { name: name && name !== autoCardName(card.rawName) ? name : '', theme: f.get('theme') || '', network: f.get('network') || '', number: num.length === 4 ? num : '' };
-      if (next.name || next.theme || next.network || next.number) db.cardPrefs[id] = next; else delete db.cardPrefs[id];
+      const next = { name: name && name !== autoCardName(card.rawName) ? name : '', theme: f.get('theme') || '', network: f.get('network') || '', number: num.length === 4 ? num : '', ...(p.paid?.length ? { paid: p.paid } : {}) };
+      if (next.name || next.theme || next.network || next.number || next.paid) db.cardPrefs[id] = next; else delete db.cardPrefs[id];
     }
     saveDb('cardPrefs'); render(); toast('Cartão atualizado.');
   });
@@ -2682,6 +2694,9 @@ function accountsPanel(c, ym){
         <span class="cc3-l">${bn.closed ? 'Fatura fechada' : 'Fatura atual'}</span>
         <b class="cc3-amt num">${money(bn.amount)}</b>
         <span class="cc3-s">vence ${shortDate(bn.due)}</span>
+        ${(() => { const pk = bn.closed ? bn.key : addM(bn.B.open, -1), p = billPayment(card, pk), st = payState(p);
+          if (!(p.total > 0) || (bn.closed && st === 'none')) return '';
+          return `<span class="cc3-s cc3-pay ${st}">${bn.closed ? 'Já pago desta fatura' : `Fatura de ${esc(mName(pk))}`}: ${st === 'paid' ? `paga · ${money0(p.paid)}` : st === 'part' ? `${money0(p.paid)} de ${money0(p.total)}` : 'sem pagamento identificado'}</span>`; })()}
         ${pct != null ? progress(pct, 'thin') + `<span class="cc3-s">limite ${Math.round(pct)}% usado · livre ${money0(card.available)}</span>` : ''}
       </button></div>`;
   }).join('');
@@ -2730,14 +2745,16 @@ function realCash(c, S, I){
   if (!c || ui.card !== 'all' || !c.banks.length || c.banks.every(b => b.balance == null)) return null;
   const bal = c.banks.reduce((s, b) => s + (+b.balance || 0), 0);
   const end = finEnd(ui.month);
-  let cards = 0;
+  const items = [];
   for (const card of c.cards) {
     const bn = billNow(card);
-    if (bn.due <= end) cards += Math.max(0, bn.amount);
-    if (bn.closed) { const od = billDates(bn.B.open, card).due; if (od <= end) cards += Math.max(0, bn.B.balanceOf(bn.B.open)); }
+    if (bn.due <= end && bn.amount > 0) items.push({ card, key: bn.key, amount: bn.amount, due: bn.due });
+    if (bn.closed) { const od = billDates(bn.B.open, card).due, v = bn.B.balanceOf(bn.B.open);
+      if (od <= end && v > 0 && !markedPaid(card, bn.B.open)) items.push({ card, key: bn.B.open, amount: v, due: od }); }
   }
+  const cards = items.reduce((s, x) => s + x.amount, 0);
   const exp = I.expected || 0, fixed = S.pendingTotal || 0;
-  return { bal, exp, cards, fixed, end, cash: bal + exp - cards - fixed };
+  return { bal, exp, cards, items, fixed, end, cash: bal + exp - cards - fixed };
 }
 function heroFree(P, S, I, c){
   const ym = ui.month, isCur = P.isCur, end = finDays(ym), endTxt = shortDate(finEnd(ym));
@@ -2758,7 +2775,8 @@ function heroFree(P, S, I, c){
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${pill}
-       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro que você tem: saldo ${money0(R.bal)}${R.exp ? ` + previsto ${money0(R.exp)}` : ''} − faturas que vencem até ${shortDate(R.end)} ${money0(R.cards)}${R.fixed ? ` − contas que ainda vão cair ${money0(R.fixed)}` : ''} = <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>. Pelo orçamento sobrariam ${money0(budgetLeft)}.</span>` : ''}
+       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro que você tem: saldo ${money0(R.bal)}${R.exp ? ` + previsto ${money0(R.exp)}` : ''} − faturas que vencem até ${shortDate(R.end)} ${money0(R.cards)}${R.fixed ? ` − contas que ainda vão cair ${money0(R.fixed)}` : ''} = <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>. Pelo orçamento sobrariam ${money0(budgetLeft)}.</span>
+       <span class="hero-sub hf-bills">${R.items.map(x => `<span>${esc(x.card.name)} <b>${money0(x.amount)}</b> · vence ${shortDate(x.due)} <button class="hf-paid" type="button" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" title="Se você já pagou por uma conta que o app não acompanha">já paguei</button></span>`).join('')}</span>` : ''}
        <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
@@ -3332,25 +3350,47 @@ function cardBills(card){
 // (até R$ 1 de diferença), para não confundir com a fatura de outro cartão.
 const looksCardPayOut = t => t.acct === 'bank' && t.kind === 'out' && !t.ignored &&
   (t.category === PAYMENT || t.catRaw === 'Credit card payment' || /\b(fatura|pagamento cartao|pagto cartao|pag cartao|cartao de credito)\b/.test(t.key || ''));
-function paidAfter(card, close, total){
+// Fatura que você marcou como paga (pagou por uma conta que o app não acompanha).
+const markedPaid = (card, key) => (db.cardPrefs?.[card.id]?.paid || []).includes(key);
+function togglePaid(cardId, key){
+  const p = (db.cardPrefs ||= {})[cardId] ||= {};
+  const l = p.paid || [];
+  p.paid = l.includes(key) ? l.filter(k => k !== key) : [...l, key].sort().slice(-12);
+  saveDb('cardPrefs'); render();
+  toast(p.paid.includes(key) ? 'Fatura marcada como paga.' : 'Marcação de paga removida.');
+}
+function paidAfter(card, close, total, key){
+  if (key && markedPaid(card, key)) return total;
   const onCard = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > close));
   if (onCard > 0) return onCard;
   return allTx().some(t => looksCardPayOut(t) && t.date > close && Math.abs(t.amount - total) <= 1) ? total : 0;
 }
+// Pagamento de uma fatura: quanto, quando e por onde (crédito no cartão, saída da conta corrente ou marcada por você).
+function billPayment(card, key){
+  const B = cardBills(card), d = billDates(key, card), nextClose = billDates(addM(key, 1), card).close;
+  const off = B.official(key), total = off ? off.total : B.balanceOf(key);
+  if (markedPaid(card, key)) return { total, paid: total, date: '', how: 'marcada por você' };
+  const onCard = allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > d.close && t.date <= nextClose);
+  if (onCard.length) return { total, paid: sum(onCard), date: onCard.map(t => t.date).sort().pop(), how: 'no cartão' };
+  const bank = allTx().find(t => looksCardPayOut(t) && t.date > d.close && t.date <= nextClose && Math.abs(t.amount - total) <= 1);
+  if (bank) return { total, paid: total, date: bank.date, how: 'pela conta corrente' };
+  return { total, paid: 0, date: '', how: '' };
+}
+const payState = p => p.paid >= p.total - 1 ? 'paid' : p.paid > 0 ? 'part' : 'none';
 function billNow(card){
   // 1º: fatura que o banco já fechou e ainda vai vencer (valor oficial)
   const offNext = (data?.bills?.[card.id] || []).filter(b => b.due && daysUntil(b.due) >= 0).sort((a, b) => a.due.localeCompare(b.due))[0];
   if (offNext) {
     const k = ymOf(offNext.due), close = billDates(k, card).close, B0 = cardBills(card);
-    const paid = paidAfter(card, close, offNext.total);
+    const paid = paidAfter(card, close, offNext.total, k);
     if (offNext.total > 0 && paid < offNext.total - 1) return { key: k, closed: true, amount: offNext.total - paid, total: offNext.total, due: offNext.due, close, official: true, B: B0 };
   }
   const B = cardBills(card), prev = addM(B.open, -1), pd = billDates(prev, card), od = billDates(B.open, card);
   const off = B.official(prev), prevTotal = off ? off.total : B.balanceOf(prev);
-  const paid = paidAfter(card, pd.close, prevTotal);
+  const paid = paidAfter(card, pd.close, prevTotal, prev);
   if (daysUntil(pd.due) >= 0 && prevTotal > 0 && paid < prevTotal - 1)
     return { key: prev, closed: true, amount: prevTotal - paid, total: prevTotal, due: pd.due, close: pd.close, official: !!off, B };
-  return { key: B.open, closed: false, amount: B.balanceOf(B.open), carry: B.carryInto(B.open), due: od.due, close: od.close, B };
+  return { key: B.open, closed: false, amount: markedPaid(card, B.open) ? 0 : B.balanceOf(B.open), paid: markedPaid(card, B.open), carry: B.carryInto(B.open), due: od.due, close: od.close, B };
 }
 function viewFaturas(c){
   if (!c.cards.length) return panel('Faturas', '<p class="empty">Nenhum cartão de crédito conectado.</p>');
@@ -3365,6 +3405,7 @@ function viewFaturas(c){
   const list = inBill(key).sort((a, b) => b.date.localeCompare(a.date));
   const proj = projected(key);
   const { close, due } = billDates(key, card);
+  const pay = key < open ? billPayment(card, key) : null, payK = pay ? payState(pay) : '';
   const status = key === open ? ['Fatura aberta', 'ok'] : key > open ? ['Fatura futura', ''] : ['Fatura fechada', 'warn'];
   const carry = key <= open ? carryInto(key) : 0;
   // Fatura já fechada: vale o valor que o banco informou (é o que aparece no app do banco).
@@ -3394,12 +3435,14 @@ function viewFaturas(c){
   h += `<section class="bill-head" style="--cc:${card.color}">
     <div class="bill-top">
       <div class="mswitch dark" role="group" aria-label="Fatura"><button type="button" data-action="prevbill" ${key <= minKey ? 'disabled' : ''} aria-label="Fatura anterior">${ic('left')}</button><span>${esc(cap(mName(key)))} ${key.slice(0, 4)}</span><button type="button" data-action="nextbill" ${key >= maxKey ? 'disabled' : ''} aria-label="Próxima fatura">${ic('right')}</button></div>
-      <span class="pill">${status[0]}</span>
+      <span class="pill${payK === 'paid' ? ' down' : payK === 'part' ? ' up' : ''}">${key < open ? (payK === 'paid' ? 'Fatura paga' : payK === 'part' ? 'Paga em parte' : status[0]) : status[0]}</span>
+      ${key <= open ? `<button class="hero-link" type="button" data-action="markpaid" data-id="${esc(card.id)}" data-key="${esc(key)}">${markedPaid(card, key) ? 'Desmarcar paga' : 'Já paguei'}</button>` : ''}
     </div>
     <div class="bill-row"><div class="bill-mini">${cardVisual(card)}</div><div class="bill-main">
     <span class="hero-lbl">${esc(card.name)}${card.number ? ' · final ' + esc(card.number) : ''}</span>
     <span class="hero-val num">${money(total)}</span>
     <span class="hero-sub">${key > open ? 'Previsto até agora · ' : ''}Fecha em ${fullDate(close)} · vence em ${fullDate(due)}${offKey ? ` · valor informado pelo banco${Math.abs(totalOf(key) + carry - offKey.total) > 1 ? ` (pelos lançamentos: ${money(totalOf(key) + carry)})` : ''}` : official ? ` · valor do banco: ${money(official.total)}` : ''}</span>
+    ${pay ? `<span class="hero-sub">${payK === 'paid' ? `Paga: <b>${money(pay.paid)}</b>${pay.date ? ` em ${shortDate(pay.date)}` : ''} · ${pay.how}` : payK === 'part' ? `Paga em parte: <b>${money(pay.paid)}</b> de ${money(pay.total)}${pay.date ? ` em ${shortDate(pay.date)}` : ''} · faltaram ${money(pay.total - pay.paid)}` : daysUntil(due) < 0 ? 'Nenhum pagamento identificado. Se você pagou por uma conta que o app não acompanha, toque em Já paguei.' : `Vence em ${shortDate(due)}`}</span>` : ''}
     ${key === open && card.bankAt ? `<span class="hero-sub">Dados do banco de ${new Date(card.bankAt).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })}. Compras feitas depois disso entram na próxima atualização do Meu Pluggy.</span>` : ''}
     ${carry ? `<span class="hero-sub">${carry > 0 ? `Inclui <b>${money(carry)}</b> que ficou da fatura de ${esc(mName(addM(key, -1)))} (pagamento parcial)` : `Já desconta <b>${money(-carry)}</b> de crédito da fatura de ${esc(mName(addM(key, -1)))}`}.</span>` : ''}
     ${projClose != null && projClose > total + 1 ? `<span class="hero-sub">No ritmo deste ciclo, deve fechar em torno de <b>${money0(projClose)}</b>.</span>` : ''}
@@ -4138,6 +4181,7 @@ document.addEventListener('click', e => {
   else if (a === 'onbgo') { setOnb(+b.dataset.step); if (ui.view !== 'tutorial') location.hash = '#/tutorial'; }
   else if (a === 'rank') { ui.rank = b.dataset.rank; render(); }
   else if (a === 'cmpall') { ui.cmpAll = !ui.cmpAll; render(); }
+  else if (a === 'markpaid') togglePaid(b.dataset.id, b.dataset.key);
   else if (a === 'usesalaryday') setMonthStart(+b.dataset.day);
   else if (a === 'groupcats') { prefs.groupCats = !grouped(); store.set(K.prefs, prefs); render(); }
   else if (a === 'clearf') { ui.cat = 'all'; ui.q = ''; render(); }
