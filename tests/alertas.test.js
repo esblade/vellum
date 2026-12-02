@@ -120,3 +120,16 @@ test('a função usa o mesmo nome de período do app', async () => {
   assert.equal(fn.finYM('2026-12-09', 10, true), '2026-12');
   assert.equal(fn.finYM('2026-12-09', 10, false), '2026-11');
 });
+
+test('a função grava as transações com os mesmos campos do app (sem perder a fatura nem o final do cartão)', async () => {
+  const fn = await load();
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace(/\r/g, '');
+  const a = html.indexOf('function normTx('), b = html.indexOf('\n}\n', a);
+  const appNorm = new Function('CAT', 'txDate', html.slice(a, b + 2) + '; return normTx;')(fn.CAT, d => String(d).slice(0, 10));
+  const x = { id: 't1', date: '2026-11-20T10:00:00Z', description: 'LOJA EXEMPLO', amount: -120, type: 'DEBIT', status: 'POSTED', category: 'Shopping',
+    creditCardMetadata: { installmentNumber: 2, totalInstallments: 3, billId: 'bill-1', cardNumber: '**** 1111' } };
+  const app = appNorm(x, 'c1'), srv = fn.normTx(x, 'c1');
+  assert.deepEqual(Object.keys(srv).sort(), Object.keys(app).sort());
+  assert.equal(srv.billId, 'bill-1');
+  assert.equal(srv.cardNumber, '1111');
+});

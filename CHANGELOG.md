@@ -2,6 +2,11 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.9 — 02/12/2026
+
+- Corrigido: ao abrir o app, o topo mostrava por alguns segundos os valores da última atualização (renda e dia a dia diferentes) até chegar o que está no banco agora. Enquanto atualiza, os valores aparecem esmaecidos com o aviso "Atualizando com o banco… estes valores são de (hora) e podem mudar".
+- Corrigido: a atualização automática do servidor (a que manda os avisos) regravava as compras sem a fatura e sem o final do cartão, e o app abria com parcelas no mês errado até atualizar de novo. Agora grava os mesmos dados que o app.
+
 ## 1.19.8 — 02/12/2026
 - Corrigido: com o mês financeiro começando depois do dia 1, a tela Faturas abria na fatura do mês anterior. Agora abre na fatura do mês do calendário (o mês do vencimento).
 
