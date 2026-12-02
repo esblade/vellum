@@ -37,6 +37,9 @@ export const INTERNAL = 'Movimentação entre contas';
 // Transferência recebida de uma conta sua que não está no app (ex.: o salário cai em outra conta e você manda
 // para a conectada): para o app, é dinheiro entrando, então conta como renda.
 export const OWN_IN = 'Transferência de conta própria';
+// O caminho contrário: dinheiro mandado para uma conta sua fora do app. Não é gasto, e desconta da renda
+// que voltar dessas contas (senão mandar e trazer de volta a mesma reserva viraria "renda").
+export const OWN_OUT = 'Transferência para conta própria';
 export const LOAN_IN = 'Empréstimo recebido';
 export const BILL_FIN = 'Financiamento de fatura';
 const looksBillFinancing = t => t.kind === 'out' && t.acct !== 'bank' && /\b(financiamento|financ|parcelamento|parcel|parc)\s*(de\s*|da\s*)?fatu/.test(t.key || '');
@@ -123,6 +126,8 @@ export function classify(raw, s){
   const paidFromBank = t => cardPays.some(p => Math.abs(p.amount - t.amount) < 0.01 && Math.abs(dayDiff(p.date, t.date)) <= 5);
   const bankOuts = raw.filter(o => o.acct === 'bank' && o.kind === 'out');
   const fromTracked = t => bankOuts.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
+  const bankIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in');
+  const toTracked = t => bankIns.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
   return raw.flatMap(t0 => {
     const t = { ...t0 };
     t.key = normDesc(t.desc);
@@ -130,7 +135,7 @@ export function classify(raw, s){
     if (t.acct === 'bank' && !t.isPayment) {
       if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
-      else if (looksInternal(t)) t.category = t.kind === 'in' && looksOwnTransfer(t) && !fromTracked(t) ? OWN_IN : INTERNAL;
+      else if (looksInternal(t)) t.category = !looksOwnTransfer(t) ? INTERNAL : t.kind === 'in' ? (fromTracked(t) ? INTERNAL : OWN_IN) : (toTracked(t) ? INTERNAL : OWN_OUT);
     } else if (t.acct !== 'bank' && !t.isPayment && looksLikeBillPayment(t)) t.category = PAYMENT;
     else if (t.acct !== 'bank' && !t.isPayment && looksBillFinancing(t)) t.category = BILL_FIN;
     if (!t.isPayment) { const fc = refineFood(t); if (fc) t.category = fc; }
@@ -138,9 +143,9 @@ export function classify(raw, s){
     const o = overrides[t.id];
     if (o) { if (o.category) t.category = o.category; t.ignored = !!o.ignored; }
     t.category = ren(t.category);
-    t.isPayment = !!t.isPayment || [PAYMENT, INTERNAL, LOAN_IN, BILL_FIN].includes(t.category);
+    t.isPayment = !!t.isPayment || [PAYMENT, INTERNAL, LOAN_IN, BILL_FIN, OWN_OUT].includes(t.category);
     if (o?.split?.length > 1) return o.split.map((p, i) => ({ ...t, id: t.id + '#' + (i + 1), amount: +p.amount || 0, category: ren(p.category),
-      isPayment: !!t0.isPayment || [PAYMENT, INTERNAL, LOAN_IN, BILL_FIN].includes(ren(p.category)) }));
+      isPayment: !!t0.isPayment || [PAYMENT, INTERNAL, LOAN_IN, BILL_FIN, OWN_OUT].includes(ren(p.category)) }));
     return [t];
   });
 }
@@ -161,7 +166,10 @@ export function monthSummary(tx, s, ym, hasBank){
   let income;
   // Automático: o que entrou na conta + rendas de fora das contas (a partir do mês em que foram cadastradas) + extras do mês.
   const extras = (((inc.months || {})[ym] || {}).extras || []).reduce((a, x) => a + (+x.amount || 0), 0);
-  if (auto) income = tx.filter(t => isBankIncome(t) && finYM(t.date, st) === ym).reduce((a, t) => a + t.amount, 0) + manualIn + extras
+  const inM = t => finYM(t.date, st) === ym;
+  const ownIn = tx.filter(t => isBankIncome(t) && inM(t) && t.category === OWN_IN).reduce((a, t) => a + t.amount, 0);
+  const ownOut = tx.filter(t => t.acct === 'bank' && t.category === OWN_OUT && !t.ignored && inM(t)).reduce((a, t) => a + t.amount, 0);
+  if (auto) income = tx.filter(t => isBankIncome(t) && inM(t)).reduce((a, t) => a + t.amount, 0) - Math.min(ownIn, ownOut) + manualIn + extras
     + (inc.outside || []).filter(x => ym >= (x.since || '2026-12')).reduce((a, x) => a + (+x.amount || 0), 0);
   else {
     const m = (inc.months || {})[ym] || {};
