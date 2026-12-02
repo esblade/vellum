@@ -12,6 +12,9 @@
 /*__CAT__*/
 export const PAYMENT = 'Pagamento de fatura';
 export const INTERNAL = 'Movimentação entre contas';
+// Transferência recebida de uma conta sua que não está no app (ex.: o salário cai em outra conta e você manda
+// para a conectada): para o app, é dinheiro entrando, então conta como renda.
+export const OWN_IN = 'Transferência de conta própria';
 export const LOAN_IN = 'Empréstimo recebido';
 export const BILL_FIN = 'Financiamento de fatura';
 const looksBillFinancing = t => t.kind === 'out' && t.acct !== 'bank' && /\b(financiamento|financ|parcelamento|parcel|parc)\s*(de\s*|da\s*)?fatu/.test(t.key || '');
@@ -24,6 +27,9 @@ const LOAN_RAW = new Set(['Loans and financing','Financing','Real estate financi
 const looksLoan = t => LOAN_RAW.has(t.catRaw) || /\b(emprestimo|credito pessoal|consignado|financiamento|cdc|antecipacao)\b/.test(t.key);
 const looksInternal = t => INTERNAL_RAW.has(t.catRaw) ||
   /\b(fatura|cartao de credito|pagamento cartao|pagto cartao|pag cartao|aplicacao|resgate|poupanca|mesma titularidade|entre contas|transferencia propria)\b/.test(t.key);
+// Transferência entre contas da mesma pessoa (não é aplicação, resgate nem pagamento de fatura).
+const looksOwnTransfer = t => (t.catRaw === 'Same person transfer' || /\b(mesma titularidade|entre contas|transferencia propria)\b/.test(t.key)) &&
+  !/\b(aplicacao|resgate|poupanca|investimento|fatura)\b/.test(t.key);
 /*__FOOD__*/
 export { refineFood };
 const looksLikeBillPayment = t => t.kind === 'in' && t.cardId !== 'manual' &&
@@ -70,6 +76,8 @@ export function classify(raw, s){
   const cardPays = raw.filter(t => t.acct !== 'bank' && t.cardId !== 'manual' && t.kind === 'in' &&
     (t.isPayment || looksLikeBillPayment({ ...t, key: normDesc(t.desc) })));
   const paidFromBank = t => cardPays.some(p => Math.abs(p.amount - t.amount) < 0.01 && Math.abs(dayDiff(p.date, t.date)) <= 5);
+  const bankOuts = raw.filter(o => o.acct === 'bank' && o.kind === 'out');
+  const fromTracked = t => bankOuts.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
   return raw.flatMap(t0 => {
     const t = { ...t0 };
     t.key = normDesc(t.desc);
@@ -77,7 +85,7 @@ export function classify(raw, s){
     if (t.acct === 'bank' && !t.isPayment) {
       if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
-      else if (looksInternal(t)) t.category = INTERNAL;
+      else if (looksInternal(t)) t.category = t.kind === 'in' && looksOwnTransfer(t) && !fromTracked(t) ? OWN_IN : INTERNAL;
     } else if (t.acct !== 'bank' && !t.isPayment && looksLikeBillPayment(t)) t.category = PAYMENT;
     else if (t.acct !== 'bank' && !t.isPayment && looksBillFinancing(t)) t.category = BILL_FIN;
     if (!t.isPayment) { const fc = refineFood(t); if (fc) t.category = fc; }
