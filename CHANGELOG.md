@@ -2,6 +2,9 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.6 — 02/12/2026
+- Fatura fechada lista os pagamentos dela ("Pagamentos desta fatura"), com a data e se foi crédito no cartão, saída da conta corrente ou marcado por você.
+
 ## 1.19.5 — 02/12/2026
 - "Pelo dinheiro na conta" mostra, cartão por cartão, quais faturas está descontando, com o botão "já paguei".
 - "Já paguei": marque uma fatura paga por uma conta que o app não acompanha (no topo da Visão geral ou na tela Faturas). Ela sai do que falta pagar; dá para desmarcar.

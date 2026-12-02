@@ -3369,12 +3369,12 @@ function paidAfter(card, close, total, key){
 function billPayment(card, key){
   const B = cardBills(card), d = billDates(key, card), nextClose = billDates(addM(key, 1), card).close;
   const off = B.official(key), total = off ? off.total : B.balanceOf(key);
-  if (markedPaid(card, key)) return { total, paid: total, date: '', how: 'marcada por você' };
+  if (markedPaid(card, key)) return { total, paid: total, date: '', how: 'marcada por você', list: [] };
   const onCard = allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > d.close && t.date <= nextClose);
-  if (onCard.length) return { total, paid: sum(onCard), date: onCard.map(t => t.date).sort().pop(), how: 'no cartão' };
+  if (onCard.length) return { total, paid: sum(onCard), date: onCard.map(t => t.date).sort().pop(), how: 'no cartão', list: onCard };
   const bank = allTx().find(t => looksCardPayOut(t) && t.date > d.close && t.date <= nextClose && Math.abs(t.amount - total) <= 1);
-  if (bank) return { total, paid: total, date: bank.date, how: 'pela conta corrente' };
-  return { total, paid: 0, date: '', how: '' };
+  if (bank) return { total, paid: total, date: bank.date, how: 'pela conta corrente', list: [bank] };
+  return { total, paid: 0, date: '', how: '', list: [] };
 }
 const payState = p => p.paid >= p.total - 1 ? 'paid' : p.paid > 0 ? 'part' : 'none';
 function billNow(card){
@@ -3460,8 +3460,12 @@ function viewFaturas(c){
       <span class="tx-main"><span class="tx-desc">${esc(p.desc)}</span><span class="tx-meta">${txCat(p.category)} · parcela ${Math.min(p.n, p.total)}/${p.total} · prevista</span></span>
       <span class="tx-amt num">${money(p.value)}</span></div></li>`).join('');
   const groups = {}; for (const t of list) (groups[t.date] ||= []).push(t);
-  const listHtml = (list.length || proj.length)
-    ? Object.entries(groups).map(([d, l]) => `<p class="day"><span>${esc(dayLabel(d))}</span></p><ul class="rows">${l.map(t => txRow(t, c)).join('')}</ul>`).join('') +
+  // Pagamentos desta fatura (como no app do banco): crédito no cartão, saída da conta corrente ou marcada por você.
+  const payHtml = pay && pay.paid > 0 ? `<p class="day"><span>Pagamentos desta fatura</span><span class="num pos">${money(pay.paid)}</span></p><ul class="rows">${pay.list.length
+      ? pay.list.map(t => `<li><div class="tx" style="cursor:default"><span class="tx-main"><span class="tx-desc">${esc(t.desc)}</span><span class="tx-meta">${esc(dayLabel(t.date))} · ${t.acct === 'bank' ? 'saiu da conta corrente' : 'crédito no cartão'}</span></span><span class="tx-amt num in">${money(t.amount)}</span></div></li>`).join('')
+      : `<li><div class="tx" style="cursor:default"><span class="tx-main"><span class="tx-desc">Marcada como paga por você</span><span class="tx-meta">pagamento feito por uma conta que o app não acompanha</span></span><span class="tx-amt num in">${money(pay.paid)}</span></div></li>`}</ul>` : '';
+  const listHtml = (list.length || proj.length || payHtml)
+    ? payHtml + Object.entries(groups).map(([d, l]) => `<p class="day"><span>${esc(dayLabel(d))}</span></p><ul class="rows">${l.map(t => txRow(t, c)).join('')}</ul>`).join('') +
       (proj.length ? `<p class="day"><span>Parcelas que vão entrar</span></p><ul class="rows">${projRows}</ul>` : '')
     : '<p class="empty">Nenhum lançamento nesta fatura.</p>';
   const next = Array.from({ length: 6 }, (_, i) => addM(open, i + 1)), maxNext = Math.max(1, ...next.map(totalOf));
