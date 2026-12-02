@@ -371,13 +371,13 @@ test('parcelas com datas diferentes (cada uma na data do seu mês) não são des
 });
 
 test('final do cartão: o que você informar > o mais usado nas compras > o da conta', () => {
-  const tx = [7519, 7519, 4174].map((f, i) => ({ id: 'f' + i, cardId: 'c1', date: shift(0), desc: 'X', category: 'Compras', amount: 10, kind: 'out', cardNumber: String(f) }));
-  setCard({ close: shift(10), due: shift(17), number: '4174' }, tx);
-  assert.equal(app.run(`context().cards[0].number`), '7519');
+  const tx = [1111, 1111, 2222].map((f, i) => ({ id: 'f' + i, cardId: 'c1', date: shift(0), desc: 'X', category: 'Compras', amount: 10, kind: 'out', cardNumber: String(f) }));
+  setCard({ close: shift(10), due: shift(17), number: '2222' }, tx);
+  assert.equal(app.run(`context().cards[0].number`), '1111');
   app.run(`db.cardPrefs = { c1: { number: '1234' } }`);
   assert.equal(app.run(`context().cards[0].number`), '1234');
-  setCard({ close: shift(10), due: shift(17), number: '4174' }, []);
-  assert.equal(app.run(`context().cards[0].number`), '4174');
+  setCard({ close: shift(10), due: shift(17), number: '2222' }, []);
+  assert.equal(app.run(`context().cards[0].number`), '2222');
 });
 
 test('fatura fechada que o banco informou e ainda vai vencer vem primeiro, pelo valor do banco', () => {
@@ -458,7 +458,7 @@ test('renda prevista: só salário ou entrada fixa de verdade; Pix pequeno e cas
   const tx = [], dayNext = Math.min(28, new Date().getDate() + 1), d2 = String(dayNext).padStart(2, '0');
   for (let m = 1; m <= 3; m++) {
     const mm = app.run(`addM(curYM(), -${m})`);
-    tx.push({ id: `pix${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida|Maisa Maria', category: 'Pix', amount: 150, kind: 'in' });
+    tx.push({ id: `pix${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida|Fulana de Tal', category: 'Pix', amount: 150, kind: 'in' });
     tx.push({ id: `cb${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'CASH AUTOMATICO Cashback Automático', category: 'Outros', amount: 0.4, kind: 'in' });
     if (m <= 2) tx.push({ id: `tr${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida', category: 'Pix', amount: 5000, kind: 'in' });
     if (m !== 2) tx.push({ id: `sal${m}`, cardId: 'b', acct: 'bank', catRaw: 'Salary', date: `${mm}-${d2}`, desc: 'SALARIO EMPRESA', category: 'Salário', amount: 6000, kind: 'in' });
