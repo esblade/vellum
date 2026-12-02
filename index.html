@@ -3413,7 +3413,7 @@ function viewFaturas(c){
   const card = c.cards.find(k => k.id === ui.billCard) || c.cards.find(k => k.id === ui.card) || c.cards[0];
   const open = billKeyFor(today(), card);
   // Abre na fatura que vence no mês atual (a que você está pagando agora), e não na aberta, que pode ser a do mês que vem.
-  if (ui.billCard !== card.id || !ui.billKey) { ui.billCard = card.id; ui.billKey = curYM() <= open ? curYM() : open; }
+  if (ui.billCard !== card.id || !ui.billKey) { ui.billCard = card.id; ui.billKey = ymOf(today()) <= open ? ymOf(today()) : open; }   // faturas seguem o mês do calendário (do vencimento), não o mês financeiro
   const key = ui.billKey;
   const { all, inBill, projected, totalOf, balanceOf, carryInto } = cardBills(card);
   const keys = [...new Set(all.map(t => txBill(t, card)))].sort();

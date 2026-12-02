@@ -2,6 +2,9 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.8 — 02/12/2026
+- Corrigido: com o mês financeiro começando depois do dia 1, a tela Faturas abria na fatura do mês anterior. Agora abre na fatura do mês do calendário (o mês do vencimento).
+
 ## 1.19.7 — 02/12/2026
 - Ajustes → Seu mês: escolha se o período tem o nome do mês em que começa ou do mês em que termina. Com início no dia 10 e "mês em que termina", o período de 10/11 a 9/12 vira dezembro, o mesmo mês das faturas que vencem nele. As entradas extras e os inícios das rendas acompanham a troca.
 - Vale também para os avisos no celular.
