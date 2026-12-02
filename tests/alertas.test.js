@@ -101,3 +101,15 @@ test('a função conta como renda a transferência de conta própria que não es
   const s = { income: { auto: true } };
   assert.equal(fn.monthSummary(fn.classify(raw, s), s, '2026-12', true).income, 3000);
 });
+
+test('a função reconhece contas próprias pelo nome e ida e volta, igual ao app', async () => {
+  const fn = await load();
+  const raw = [
+    { id: 'm', cardId: 'b1', acct: 'bank', catRaw: 'Same person transfer', date: '2026-11-01', desc: 'Transferência Recebida|FULANO DE TAL', category: 'Transferências', amount: 2000, kind: 'in' },
+    { id: 'p1', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: '2026-11-12', desc: 'Transferência enviada|Fulano de Tal', category: 'Pix', amount: 1200, kind: 'out' },
+    { id: 'o', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: '2026-11-15', desc: 'Pix|CARTEIRA DIGITAL', category: 'Contas', amount: 900.5, kind: 'out' },
+    { id: 'i', cardId: 'b1', acct: 'bank', catRaw: 'Transfer', date: '2026-11-18', desc: 'Crédito em conta', category: 'Transferências', amount: 900, kind: 'in' }
+  ];
+  const sum = fn.monthSummary(fn.classify(raw, {}), {}, '2026-11', true);
+  assert.equal(sum.total, 0);   // nenhum desses é gasto
+});
