@@ -785,3 +785,21 @@ test('fatura paga lista o pagamento junto dos lançamentos', () => {
   assert.match(html, /Pagamentos desta fatura/);
   assert.match(html, /Pagamento recebido[\s\S]*?crédito no cartão/);
 });
+
+test('nome do período: pelo mês em que termina (10/11 a 9/12 = dezembro)', () => {
+  setData([]);
+  app.run(`db.income = { monthStart: 10, monthName: 'end', months: {} }`);
+  const f = app.run('finYM');
+  assert.equal(f('2026-11-10'), '2026-12');
+  assert.equal(f('2026-12-09'), '2026-12');
+  assert.equal(f('2026-12-10'), '2027-01');
+  assert.equal(app.run(`finStart('2026-12')`), '2026-11-10');
+  assert.equal(app.run(`finEnd('2026-12')`), '2026-12-09');
+  assert.equal(app.run(`finRange('2026-12')`), '10/11 a 9/12');
+  // trocar o nome leva junto as entradas extras e o início das rendas
+  app.run(`db.income = { monthStart: 10, months: { '2026-11': { extras: [{ desc: 'Freela', amount: 300 }] } }, outside: [{ name: 'Aluguel', amount: 800, since: '2026-11' }] }; ui.month = curYM()`);
+  app.run(`setMonthName('end')`);
+  assert.deepEqual(Object.keys(app.run('db.income.months')), ['2026-12']);
+  assert.equal(app.run('db.income.outside[0].since'), '2026-12');
+  app.run(`db.income = { months: {} }`);
+});
