@@ -680,9 +680,32 @@ test('Ainda dá para gastar nunca passa do dinheiro que existe de verdade', () =
     { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 10000, kind: 'in' },
     { id: 'm', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' }
   ], { cards: [{ id: 'c1', name: 'Cartão', close: shift(10), due: shift(17), limit: 9000, available: 5000 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
-  app.run(`db.income = { auto: true, months: {} }`);
+  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
   const txt = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
   // pelo orçamento sobrariam 9.000 (10.000 − 1.000), mas na conta há 2.000 e a fatura aberta é de 1.000
   assert.match(txt, /Limitado ao dinheiro que você tem/);
   assert.match(txt, /Pelo dinheiro na conta[\s\S]*?R\$\s?1\.000,00/);
+});
+
+test('dinheiro real: fatura que vence depois do fim do mês não sai do saldo de agora; fatura paga pela conta conta como paga', () => {
+  const d = shift(0);
+  const hero = () => app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
+  const base = [
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 10000, kind: 'in' },
+    { id: 'm', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' }
+  ];
+  // fatura aberta que só vence depois do fim do mês: não é descontada do saldo de agora
+  const endM = app.run(`(() => { db.income = { auto: true, months: {} }; return finEnd(curYM()); })()`);
+  const after = (() => { const x = new Date(endM + 'T12:00:00'); x.setDate(x.getDate() + 5); return isoOf(x); })();
+  const close = (() => { const x = new Date(endM + 'T12:00:00'); x.setDate(x.getDate() - 2); return isoOf(x); })();
+  setData(base, { cards: [{ id: 'c1', name: 'Cartão', close, due: after, limit: 9000, available: 8000 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
+  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
+  assert.match(hero(), /faturas que vencem até [^=]*R\$\s?0 =/);   // a fatura que vence depois do fim do mês fica de fora
+  // fatura fechada paga pela conta corrente (o cartão não mandou o crédito): não conta como em aberto
+  setData([
+    { id: 'old', cardId: 'c1', date: shift(-12), desc: 'Compra antiga', category: 'Compras', amount: 700, kind: 'out' },
+    { id: 'pg', cardId: 'b1', acct: 'bank', catRaw: 'Credit card payment', date: shift(-1), desc: 'PAGAMENTO FATURA CARTAO', category: 'Outros', amount: 700, kind: 'out' }
+  ], { cards: [{ id: 'c1', name: 'Cartão', close: shift(-5), due: shift(2), limit: 9000, available: 8300 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
+  app.run(`db.income = { auto: true, months: {} }`);
+  assert.equal(app.run(`billNow(context().cards[0]).closed`), false);
 });

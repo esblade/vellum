@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.3 — 02/12/2026
+- "Pelo dinheiro na conta" só desconta as faturas que vencem até o fim do seu mês; as seguintes são pagas com a próxima renda.
+- Fatura paga pela conta corrente conta como paga mesmo quando o banco do cartão não manda o crédito do pagamento (vale o pagamento de fatura com o valor dela).
+
 ## 1.19.2 — 02/12/2026
 - "Ainda dá para gastar" nunca passa do dinheiro que existe de verdade: saldo nas contas + renda prevista − faturas dos cartões − contas que ainda vão cair. Quando isso é menor que a sobra do orçamento, o topo mostra esse valor e a conta.
 - Renda: dinheiro mandado para uma conta sua fora do app ("Transferência para conta própria") não é gasto e desconta o que voltar dessas contas, para uma reserva que vai e volta não virar renda. Vale também para os avisos.
