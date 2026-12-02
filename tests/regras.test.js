@@ -785,3 +785,23 @@ test('fatura paga lista o pagamento junto dos lançamentos', () => {
   assert.match(html, /Pagamentos desta fatura/);
   assert.match(html, /Pagamento recebido[\s\S]*?crédito no cartão/);
 });
+
+test('pagamento da fatura reconhecido por Pix ou boleto ao banco do cartão, mesmo em duas vezes', () => {
+  const card = { close: shift(-20), due: shift(-12), bank: 'Itaú', name: 'Cartão Platinum' };
+  const base = [
+    { id: 'pp', cardId: 'c1', date: shift(-60), desc: 'Compra antiga', category: 'Compras', amount: 200, kind: 'out' },
+    { id: 'p1', cardId: 'c1', date: shift(-30), desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' }
+  ];
+  const st = () => plain(app.run(`(() => { const c = context().cards[0], p = billPayment(c, addM(billNow(c).B.open, -1)); return { st: payState(p), paid: p.paid, how: p.how }; })()`));
+  // Pix ao banco do cartão em duas vezes
+  setCard(card, [...base,
+    { id: 'x1', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: shift(-15), desc: 'Pix enviado|ITAU UNIBANCO S.A.', category: 'Pix', amount: 600, kind: 'out' },
+    { id: 'x2', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: shift(-13), desc: 'Pix enviado|ITAU UNIBANCO S.A.', category: 'Pix', amount: 400, kind: 'out' }]);
+  assert.deepEqual(st(), { st: 'paid', paid: 1000, how: 'pela conta corrente' });
+  // boleto com o valor exato, sem citar o banco
+  setCard(card, [...base, { id: 'bo', cardId: 'b1', acct: 'bank', catRaw: 'Bills', date: shift(-13), desc: 'PAGAMENTO DE BOLETO', category: 'Contas', amount: 1000, kind: 'out' }]);
+  assert.equal(st().st, 'paid');
+  // Pix qualquer de outro valor, sem citar o banco: não é pagamento da fatura
+  setCard(card, [...base, { id: 'z', cardId: 'b1', acct: 'bank', catRaw: 'Transfer - PIX', date: shift(-13), desc: 'Pix enviado|LOJA', category: 'Pix', amount: 300, kind: 'out' }]);
+  assert.equal(st().st, 'none');
+});

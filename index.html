@@ -3359,11 +3359,33 @@ function togglePaid(cardId, key){
   saveDb('cardPrefs'); render();
   toast(p.paid.includes(key) ? 'Fatura marcada como paga.' : 'Marcação de paga removida.');
 }
+// Palavras que identificam o banco do cartão nas saídas da conta corrente (Pix, boleto, débito da fatura).
+const ISSUER_ALIASES = [[/nubank|nu pagamentos/, ['nubank', 'nu pagamentos', 'nu financeira']], [/itau|\biti\b/, ['itau', 'itaucard', 'iti']],
+  [/carrefour|sams|atacadao/, ['carrefour', 'sams', 'atacadao', 'banco csf']], [/banco do brasil|ourocard|\bbb\b/, ['ourocard', 'banco do brasil']],
+  [/bradesco/, ['bradesco']], [/santander/, ['santander']], [/caixa/, ['caixa']], [/\binter\b/, ['banco inter']], [/\bc6\b/, ['c6']],
+  [/mercado pago/, ['mercado pago']], [/picpay/, ['picpay']], [/\bxp\b/, ['xp']], [/btg/, ['btg']], [/neon/, ['neon']], [/will/, ['will bank']]];
+function issuerWords(card){
+  const k = normDesc(`${card.bank || ''} ${card.rawName || ''} ${card.name || ''}`), out = new Set();
+  for (const [re, ws] of ISSUER_ALIASES) if (re.test(k)) ws.forEach(w => out.add(w));
+  return [...out];
+}
+// Saídas da conta corrente que pagaram a fatura (entre o fechamento e o fechamento seguinte):
+// 1º as que citam o banco do cartão e parecem pagamento (podem ser várias, ex.: pagou em duas vezes);
+// 2º, se nenhuma cita, uma saída com o valor exato da fatura (até R$ 1) que pareça pagamento ou Pix/boleto.
+function bankPaysFor(card, from, to, total){
+  const outs = allTx().filter(t => t.acct === 'bank' && t.kind === 'out' && !t.ignored && t.category !== OWN_OUT && t.date > from && t.date <= to);
+  const payLike = t => looksCardPayOut(t) || /\b(pagamento|pagto|pgto|pag|boleto|pix|fatura|cartao|debito automatico|deb aut)\b/.test(t.key || '') || ['Pix', 'Transferências', 'Contas'].includes(t.category);
+  const words = issuerWords(card);
+  const named = words.length ? outs.filter(t => { const k = ' ' + (t.key || '') + ' '; return payLike(t) && words.some(w => k.includes(' ' + w + ' ')); }) : [];
+  if (named.length) return named;
+  return total > 0 ? outs.filter(t => payLike(t) && Math.abs(t.amount - total) <= 1).slice(0, 1) : [];
+}
 function paidAfter(card, close, total, key){
   if (key && markedPaid(card, key)) return total;
   const onCard = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > close));
   if (onCard > 0) return onCard;
-  return allTx().some(t => looksCardPayOut(t) && t.date > close && Math.abs(t.amount - total) <= 1) ? total : 0;
+  const to = key ? billDates(addM(key, 1), card).close : today();
+  return sum(bankPaysFor(card, close, to, total));
 }
 // Pagamento de uma fatura: quanto, quando e por onde (crédito no cartão, saída da conta corrente ou marcada por você).
 function billPayment(card, key){
@@ -3372,8 +3394,8 @@ function billPayment(card, key){
   if (markedPaid(card, key)) return { total, paid: total, date: '', how: 'marcada por você', list: [] };
   const onCard = allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > d.close && t.date <= nextClose);
   if (onCard.length) return { total, paid: sum(onCard), date: onCard.map(t => t.date).sort().pop(), how: 'no cartão', list: onCard };
-  const bank = allTx().find(t => looksCardPayOut(t) && t.date > d.close && t.date <= nextClose && Math.abs(t.amount - total) <= 1);
-  if (bank) return { total, paid: total, date: bank.date, how: 'pela conta corrente', list: [bank] };
+  const bank = bankPaysFor(card, d.close, nextClose, total);
+  if (bank.length) return { total, paid: sum(bank), date: bank.map(t => t.date).sort().pop(), how: 'pela conta corrente', list: bank };
   return { total, paid: 0, date: '', how: '', list: [] };
 }
 const payState = p => p.paid >= p.total - 1 ? 'paid' : p.paid > 0 ? 'part' : 'none';

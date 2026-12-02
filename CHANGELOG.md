@@ -2,6 +2,9 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.19.7 — 02/12/2026
+- Pagamento de fatura reconhecido também quando sai da conta corrente por Pix, boleto ou débito citando o banco do cartão (Itaú, Nubank, Carrefour, Ourocard…), mesmo em mais de uma vez; ou por uma saída com o valor exato da fatura.
+
 ## 1.19.6 — 02/12/2026
 - Fatura fechada lista os pagamentos dela ("Pagamentos desta fatura"), com a data e se foi crédito no cartão, saída da conta corrente ou marcado por você.
 
