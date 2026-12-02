@@ -2711,9 +2711,15 @@ function upcoming(c, S){
 function realCash(c, S, I){
   if (!c || ui.card !== 'all' || !c.banks.length || c.banks.every(b => b.balance == null)) return null;
   const bal = c.banks.reduce((s, b) => s + (+b.balance || 0), 0);
-  let cards = 0; for (const card of c.cards) { const bn = billNow(card); cards += Math.max(0, bn.amount) + (bn.closed ? Math.max(0, bn.B.balanceOf(bn.B.open)) : 0); }
+  const end = finEnd(ui.month);
+  let cards = 0;
+  for (const card of c.cards) {
+    const bn = billNow(card);
+    if (bn.due <= end) cards += Math.max(0, bn.amount);
+    if (bn.closed) { const od = billDates(bn.B.open, card).due; if (od <= end) cards += Math.max(0, bn.B.balanceOf(bn.B.open)); }
+  }
   const exp = I.expected || 0, fixed = S.pendingTotal || 0;
-  return { bal, exp, cards, fixed, cash: bal + exp - cards - fixed };
+  return { bal, exp, cards, fixed, end, cash: bal + exp - cards - fixed };
 }
 function heroFree(P, S, I, c){
   const ym = ui.month, isCur = P.isCur, end = finDays(ym), endTxt = shortDate(finEnd(ym));
@@ -2734,7 +2740,7 @@ function heroFree(P, S, I, c){
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${pill}
-       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro que você tem: saldo ${money0(R.bal)}${R.exp ? ` + previsto ${money0(R.exp)}` : ''} − faturas dos cartões ${money0(R.cards)}${R.fixed ? ` − contas que ainda vão cair ${money0(R.fixed)}` : ''} = <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>. Pelo orçamento sobrariam ${money0(budgetLeft)}.</span>` : ''}
+       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro que você tem: saldo ${money0(R.bal)}${R.exp ? ` + previsto ${money0(R.exp)}` : ''} − faturas que vencem até ${shortDate(R.end)} ${money0(R.cards)}${R.fixed ? ` − contas que ainda vão cair ${money0(R.fixed)}` : ''} = <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>. Pelo orçamento sobrariam ${money0(budgetLeft)}.</span>` : ''}
        <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
@@ -2754,7 +2760,7 @@ function heroFree(P, S, I, c){
         ${S.pendingTotal ? calc('−', 'Contas fixas que ainda vão cair', money(S.pendingTotal), plural(S.pending.length, 'conta', 'contas'), 'rgba(255,255,255,.3)') : ''}
         ${calc('−', 'Dia a dia', money(S.varTotal), '', '#B7A8FF')}
         <div class="hf-c hf-total"><span>=</span><span>${budgetLeft >= 0 ? (isCur ? (byCash ? 'Sobra pelo orçamento' : 'Ainda dá para gastar') : 'Sobrou') : 'Passou da renda'}</span><b class="num">${budgetLeft < 0 ? '−' : ''}${money(Math.abs(budgetLeft))}</b></div>
-        ${byCash ? `<div class="hf-c hf-total"><span>≤</span><span>Pelo dinheiro na conta<small>saldo − faturas − contas a cair${R.exp ? ' + previsto' : ''}</small></span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>` : ''}
+        ${byCash ? `<div class="hf-c hf-total"><span>≤</span><span>Pelo dinheiro na conta<small>saldo − faturas até ${shortDate(R.end)} − contas a cair${R.exp ? ' + previsto' : ''}</small></span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>` : ''}
       </div>
     </div>
   </section>`;
@@ -3303,17 +3309,27 @@ function cardBills(card){
   return { all, open, inBill, projected, totalOf, official, net, carryInto, carryDetail, balanceOf };
 }
 // A fatura para olhar agora: a fechada que ainda não venceu e não foi paga; se não houver, a aberta.
+// Quanto já foi pago de uma fatura depois do fechamento. Vale o crédito de pagamento no cartão; se o banco do
+// cartão não manda esse crédito, vale um pagamento de fatura que saiu da conta corrente com o valor da fatura
+// (até R$ 1 de diferença), para não confundir com a fatura de outro cartão.
+const looksCardPayOut = t => t.acct === 'bank' && t.kind === 'out' && !t.ignored &&
+  (t.category === PAYMENT || t.catRaw === 'Credit card payment' || /\b(fatura|pagamento cartao|pagto cartao|pag cartao|cartao de credito)\b/.test(t.key || ''));
+function paidAfter(card, close, total){
+  const onCard = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > close));
+  if (onCard > 0) return onCard;
+  return allTx().some(t => looksCardPayOut(t) && t.date > close && Math.abs(t.amount - total) <= 1) ? total : 0;
+}
 function billNow(card){
   // 1º: fatura que o banco já fechou e ainda vai vencer (valor oficial)
   const offNext = (data?.bills?.[card.id] || []).filter(b => b.due && daysUntil(b.due) >= 0).sort((a, b) => a.due.localeCompare(b.due))[0];
   if (offNext) {
     const k = ymOf(offNext.due), close = billDates(k, card).close, B0 = cardBills(card);
-    const paid = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > close));
+    const paid = paidAfter(card, close, offNext.total);
     if (offNext.total > 0 && paid < offNext.total - 1) return { key: k, closed: true, amount: offNext.total - paid, total: offNext.total, due: offNext.due, close, official: true, B: B0 };
   }
   const B = cardBills(card), prev = addM(B.open, -1), pd = billDates(prev, card), od = billDates(B.open, card);
   const off = B.official(prev), prevTotal = off ? off.total : B.balanceOf(prev);
-  const paid = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > pd.close));
+  const paid = paidAfter(card, pd.close, prevTotal);
   if (daysUntil(pd.due) >= 0 && prevTotal > 0 && paid < prevTotal - 1)
     return { key: prev, closed: true, amount: prevTotal - paid, total: prevTotal, due: pd.due, close: pd.close, official: !!off, B };
   return { key: B.open, closed: false, amount: B.balanceOf(B.open), carry: B.carryInto(B.open), due: od.due, close: od.close, B };
