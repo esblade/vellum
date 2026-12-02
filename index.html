@@ -1002,6 +1002,9 @@ const brl0 = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL', 
 const cmp = new Intl.NumberFormat('pt-BR', { notation:'compact', maximumFractionDigits:1 });
 const PAYMENT = 'Pagamento de fatura';
 const INTERNAL = 'Movimentação entre contas';
+// Transferência recebida de uma conta sua que não está no app (ex.: o salário cai em outra conta e você manda
+// para a conectada): para o app, é dinheiro entrando, então conta como renda.
+const OWN_IN = 'Transferência de conta própria';
 const LOAN_IN = 'Empréstimo recebido';
 // Financiamento (parcelamento) de uma fatura antiga: é pagamento de dívida, não compra nova. As compras daquela
 // fatura já contaram quando foram feitas; e o banco não cobra essas linhas na fatura atual.
@@ -1977,6 +1980,9 @@ const looksLoan = t => LOAN_RAW.has(t.catRaw) || /\b(emprestimo|credito pessoal|
 const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00') - Date.parse(b + 'T12:00:00')) / 864e5);
 const looksInternal = t => INTERNAL_RAW.has(t.catRaw) ||
   /\b(fatura|cartao de credito|pagamento cartao|pagto cartao|pag cartao|aplicacao|resgate|poupanca|mesma titularidade|entre contas|transferencia propria)\b/.test(t.key);
+// Transferência entre contas da mesma pessoa (não é aplicação, resgate nem pagamento de fatura).
+const looksOwnTransfer = t => (t.catRaw === 'Same person transfer' || /\b(mesma titularidade|entre contas|transferencia propria)\b/.test(t.key)) &&
+  !/\b(aplicacao|resgate|poupanca|investimento|fatura)\b/.test(t.key);
 /* @regras-alimentacao-inicio — este bloco é copiado para a função de alertas (tools/gerar-funcao-alertas.js) */
 // Confere Mercado x Restaurantes x Delivery pelo código de atividade do estabelecimento (MCC, quando o cartão
 // informa) e pelo nome. Só mexe em compras que vieram como Alimentação, Mercado, Restaurantes, Delivery,
@@ -2024,6 +2030,8 @@ function allTx(){
   const instGroups = {};
   for (const t of raw) if (t.instT > 1 && t.instN > 0 && t.acct !== 'bank') (instGroups[instKey(t)] ||= []).push(t);
   const purchaseDated = new Set(Object.entries(instGroups).filter(([, l]) => new Set(l.map(t => t.instN)).size >= 2 && new Set(l.map(t => t.date)).size === 1).map(([k]) => k));
+  const bankOuts = raw.filter(o => o.acct === 'bank' && o.kind === 'out');
+  const fromTracked = t => bankOuts.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
   return raw.flatMap(t0 => {
     const t = { ...t0 };
     if (t.inst && !t.instT) { const m = String(t.inst).match(/(\d+)\/(\d+)/); if (m) { t.instN = +m[1]; t.instT = +m[2]; } }
@@ -2036,7 +2044,7 @@ function allTx(){
     if (t.acct === 'bank' && !t.isPayment) {
       if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
-      else if (looksInternal(t)) t.category = INTERNAL;
+      else if (looksInternal(t)) t.category = t.kind === 'in' && looksOwnTransfer(t) && !fromTracked(t) ? OWN_IN : INTERNAL;
     }
     else if (!t.isPayment && (looksLikeBillPayment(t) || paysABill(t))) t.category = PAYMENT;
     else if (!t.isPayment && looksBillFinancing(t)) t.category = BILL_FIN;

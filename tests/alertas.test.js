@@ -94,3 +94,10 @@ test('a função usa o mesmo mês financeiro do app', async () => {
   const s = { income: { monthStart: 5 } };
   assert.equal(fn.monthSummary(fn.classify(raw, s), s, '2026-12', false).total, 200);
 });
+
+test('a função conta como renda a transferência de conta própria que não está no app, igual ao app', async () => {
+  const fn = await load();
+  const raw = [{ id: 'in', cardId: 'b1', acct: 'bank', catRaw: 'Same person transfer', date: '2026-12-05', desc: 'Transferência Recebida|FULANO', category: 'Transferências', amount: 3000, kind: 'in' }];
+  const s = { income: { auto: true } };
+  assert.equal(fn.monthSummary(fn.classify(raw, s), s, '2026-12', true).income, 3000);
+});

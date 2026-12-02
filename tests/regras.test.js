@@ -371,13 +371,13 @@ test('parcelas com datas diferentes (cada uma na data do seu mês) não são des
 });
 
 test('final do cartão: o que você informar > o mais usado nas compras > o da conta', () => {
-  const tx = [7519, 7519, 4174].map((f, i) => ({ id: 'f' + i, cardId: 'c1', date: shift(0), desc: 'X', category: 'Compras', amount: 10, kind: 'out', cardNumber: String(f) }));
-  setCard({ close: shift(10), due: shift(17), number: '4174' }, tx);
-  assert.equal(app.run(`context().cards[0].number`), '7519');
+  const tx = [1111, 1111, 2222].map((f, i) => ({ id: 'f' + i, cardId: 'c1', date: shift(0), desc: 'X', category: 'Compras', amount: 10, kind: 'out', cardNumber: String(f) }));
+  setCard({ close: shift(10), due: shift(17), number: '2222' }, tx);
+  assert.equal(app.run(`context().cards[0].number`), '1111');
   app.run(`db.cardPrefs = { c1: { number: '1234' } }`);
   assert.equal(app.run(`context().cards[0].number`), '1234');
-  setCard({ close: shift(10), due: shift(17), number: '4174' }, []);
-  assert.equal(app.run(`context().cards[0].number`), '4174');
+  setCard({ close: shift(10), due: shift(17), number: '2222' }, []);
+  assert.equal(app.run(`context().cards[0].number`), '2222');
 });
 
 test('fatura fechada que o banco informou e ainda vai vencer vem primeiro, pelo valor do banco', () => {
@@ -458,7 +458,7 @@ test('renda prevista: só salário ou entrada fixa de verdade; Pix pequeno e cas
   const tx = [], dayNext = Math.min(28, new Date().getDate() + 1), d2 = String(dayNext).padStart(2, '0');
   for (let m = 1; m <= 3; m++) {
     const mm = app.run(`addM(curYM(), -${m})`);
-    tx.push({ id: `pix${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida|Maisa Maria', category: 'Pix', amount: 150, kind: 'in' });
+    tx.push({ id: `pix${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida|Fulana de Tal', category: 'Pix', amount: 150, kind: 'in' });
     tx.push({ id: `cb${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'CASH AUTOMATICO Cashback Automático', category: 'Outros', amount: 0.4, kind: 'in' });
     if (m <= 2) tx.push({ id: `tr${m}`, cardId: 'b', acct: 'bank', catRaw: 'Transfer - PIX', date: `${mm}-${d2}`, desc: 'Transferência Recebida', category: 'Pix', amount: 5000, kind: 'in' });
     if (m !== 2) tx.push({ id: `sal${m}`, cardId: 'b', acct: 'bank', catRaw: 'Salary', date: `${mm}-${d2}`, desc: 'SALARIO EMPRESA', category: 'Salário', amount: 6000, kind: 'in' });
@@ -643,4 +643,23 @@ test('mês financeiro: com início no dia 5, dezembro vai de 5/12 a 4/1', () => 
   assert.equal(app.run(`incomeFor(curYM()).bankIn`), 5000);
   app.run(`db.income = { months: {} }`);                     // volta ao calendário
   assert.equal(app.run(`finYM('2026-12-04')`), '2026-12');
+});
+
+test('transferência de conta própria que não está no app conta como renda; entre contas conectadas, não', () => {
+  const d = shift(0), bank = { banks: [{ id: 'b1', type: 'bank', name: 'Nu', balance: 0 }, { id: 'b2', type: 'bank', name: 'Outra', balance: 0 }] };
+  const inn = { id: 'in', cardId: 'b1', acct: 'bank', catRaw: 'Same person transfer', date: d, desc: 'Transferência Recebida|FULANO DE TAL', category: 'Transferências', amount: 6691.21, kind: 'in' };
+  // o salário caiu numa conta que não está no app e foi mandado para a conectada: é renda
+  setData([inn], bank);
+  app.run(`db.income = { auto: true, months: {} }`);
+  assert.equal(cls('in')[0].category, 'Transferência de conta própria');
+  assert.equal(app.run(`incomeFor(curYM()).bankIn`), 6691.21);
+  // saiu de outra conta conectada no mesmo valor: é só movimentação entre contas
+  setData([inn, { id: 'out', cardId: 'b2', acct: 'bank', catRaw: 'Same person transfer', date: d, desc: 'Transferência enviada|FULANO DE TAL', category: 'Transferências', amount: 6691.21, kind: 'out' }], bank);
+  app.run(`db.income = { auto: true, months: {} }`);
+  assert.equal(cls('in')[0].category, 'Movimentação entre contas');
+  assert.equal(app.run(`incomeFor(curYM()).bankIn`), 0);
+  // resgate de investimento continua fora da renda
+  setData([{ ...inn, id: 'rg', desc: 'RESGATE CDB', catRaw: 'Same person transfer' }], bank);
+  app.run(`db.income = { auto: true, months: {} }`);
+  assert.equal(cls('rg')[0].category, 'Movimentação entre contas');
 });
