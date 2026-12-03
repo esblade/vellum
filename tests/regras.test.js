@@ -864,3 +864,26 @@ test('ida e volta: o par escolhido não depende da ordem dos lançamentos (melho
   assert.notEqual(a.i1, 'Movimentação entre contas');
   assert.notEqual(a.i3, 'Movimentação entre contas');
 });
+
+test('saque é gasto inteiro e depósito em dinheiro é entrada; transferência entre contas do app forma par uma vez só', () => {
+  const d = shift(-5);
+  const banks = { banks: [{ id: 'bA', type: 'bank', name: 'Conta A', balance: 0 }, { id: 'bB', type: 'bank', name: 'Conta B', balance: 0 }] };
+  const list = [
+    { id: 'tA', cardId: 'bA', acct: 'bank', catRaw: 'Same person transfer', date: d, desc: 'Transferência enviada pelo Pix|FULANO DE TAL', category: 'Transferências', amount: 3000, kind: 'out' },
+    { id: 'tB', cardId: 'bB', acct: 'bank', catRaw: 'Same person transfer', date: d, desc: 'PIX - RECEBIDO FULANO', category: 'Transferências', amount: 3000, kind: 'in' },
+    { id: 'sq', cardId: 'bB', acct: 'bank', catRaw: 'Same person transfer - CASH', date: d, desc: 'SAQUE DIN ATM CENTRO', category: 'Same person transfer - CASH', amount: 3000, kind: 'out' },
+    { id: 'dp', cardId: 'bB', acct: 'bank', catRaw: 'Transfer - Cash', date: d, desc: 'DEP DIN ATM CENTRO', category: 'Transfer - Cash', amount: 500, kind: 'in' },
+    { id: 'px', cardId: 'bA', acct: 'bank', catRaw: 'Transfers', date: shift(-8), desc: 'Transferência enviada pelo Pix|CICLANO', category: 'Transferências', amount: 500, kind: 'out' }
+  ];
+  const run = tx => { setData(tx, banks); return Object.fromEntries(list.map(t => [t.id, cls(t.id)[0].category])); };
+  const a = run(list);
+  for (const order of [[...list].reverse(), [list[2], list[4], list[1], list[3], list[0]]]) assert.deepEqual(run(order), a);
+  assert.equal(a.tA, 'Movimentação entre contas');   // de uma conta do app para outra
+  assert.equal(a.tB, 'Movimentação entre contas');
+  assert.equal(a.sq, 'Saque');                        // o saque não "pega" a entrada de 3.000
+  assert.equal(a.dp, 'Depósito em dinheiro');         // não vira ida e volta com o Pix de 500
+  app.run(`ui.month = finYM(${JSON.stringify(d)}); ui.card = 'all'; db.income = { auto: true, months: {} }`);
+  const S = app.run(`(() => { const s = splitMonth(context(), ui.month); return { v: s.variable.map(t => t.id), total: s.varTotal }; })()`);
+  assert.ok(S.v.includes('sq'));
+  assert.ok(app.run(`incomeFor(ui.month).bankList.some(t => t.id === 'dp')`));
+});
