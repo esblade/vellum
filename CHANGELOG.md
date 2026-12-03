@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.4 — 03/12/2026
+
+- Melhorado: o app ficou muito mais rápido para abrir e trocar de tela. A classificação de todos os lançamentos era refeita dezenas de vezes a cada desenho da tela (54 vezes só na Visão geral). Agora ela é feita uma vez e só é refeita quando chegam dados novos do banco ou você muda regras, categorias ou ajustes. O mesmo vale para o cálculo das faturas de cada cartão. Num teste com 3.000 lançamentos, a Visão geral caiu de cerca de 60 segundos para menos de 0,2 segundo.
+
 ## 1.20.3 — 03/12/2026
 
 - Melhorado: no mês atual, o quadro "Saldo nas contas" (saldo − faturas do mês − contas a cair) aparece sempre ao lado da renda, não só quando é ele que limita o valor. O topo não muda mais de formato conforme os números, e a frase embaixo do valor diz qual dos dois limita.

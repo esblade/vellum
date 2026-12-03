@@ -41,7 +41,10 @@ export { refineFood };
 const looksLikeBillPayment = t => t.kind === 'in' && t.cardId !== 'manual' &&
   !/\b(estorno|cashback|reembolso|devolucao|cancelamento)\b/.test(t.key) &&
   (/\b(pagamento|pagto|pgto|pag fatura)\b/.test(t.key) || ['Pix', 'Transferências'].includes(t.category));
-const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00') - Date.parse(b + 'T12:00:00')) / 864e5);
+// Dia do calendário como número (guardado: as comparações de datas rodam milhares de vezes por classificação).
+const dayNums = new Map();
+const dayNum = d => { let v = dayNums.get(d); if (v === undefined) { const s = String(d || ''); v = Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5; dayNums.set(d, v); } return v; };
+const dayDiff = (a, b) => dayNum(a) - dayNum(b);
 const ymOf = d => String(d || '').slice(0, 7);
 // Mês financeiro (igual ao app): começa no dia escolhido em Ajustes (income.monthStart; 1 = calendário).
 const startOf = s => Math.min(28, Math.max(1, Math.round(+s?.income?.monthStart || 1)));
