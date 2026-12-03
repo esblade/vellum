@@ -5,6 +5,8 @@ Para lançar uma versão nova, escreva um item no topo desta lista: o número qu
 ## 1.20.2 — 03/12/2026
 
 - Corrigido: a renda e o dia a dia mudavam depois de atualizar com o banco (ex.: R$ 3.000 a mais no dia a dia e R$ 500 a menos na renda). A regra de "ida e volta" (dinheiro que sai e volta com o mesmo valor em poucos dias) juntava a primeira entrada que achava, e essa ordem muda entre os dados salvos e os que chegam do banco. Agora ela escolhe sempre o melhor par (valor mais próximo, depois a data mais próxima), e o resultado é o mesmo em qualquer ordem. A função do servidor segue a mesma regra.
+- Corrigido: transferência entre duas contas do app agora forma par uma vez só (a saída de uma com a entrada da outra). Antes, a mesma entrada podia "explicar" também um saque do mesmo valor feito no mesmo dia, e o saque sumia dos gastos.
+- Novo: saque em dinheiro conta inteiro como gasto do dia a dia (categoria Saque), e depósito em dinheiro conta como entrada (categoria Depósito em dinheiro). Nenhum dos dois entra mais na regra de ida e volta.
 
 ## 1.20.1 — 03/12/2026
 

@@ -50,6 +50,9 @@ export const normDesc = s => String(s || '').toLowerCase().normalize('NFD').repl
 const INTERNAL_RAW = new Set(['Same person transfer','Credit card payment','Investments','Automatic investment','Fixed income','Mutual funds','Variable income','Margin','Pension','Blocked balances']);
 const LOAN_RAW = new Set(['Loans and financing','Financing','Real estate financing','Vehicle financing','Student loan']);
 const looksLoan = t => LOAN_RAW.has(t.catRaw) || /\b(emprestimo|credito pessoal|consignado|financiamento|cdc|antecipacao)\b/.test(t.key);
+// Saque e depósito em dinheiro (caixa eletrônico): o banco marca como "... - Cash".
+const isCash = t => { const k = t.key || normDesc(t.desc || ''); return /cash/i.test(t.catRaw || '') ||
+  (t.kind === 'out' && /\bsaque\b/.test(k) && !/\bfgts\b/.test(k)) || (t.kind === 'in' && /\bdep(osito)? (din|dinheiro|em dinheiro)\b/.test(k)); };
 const looksInternal = t => INTERNAL_RAW.has(t.catRaw) ||
   /\b(fatura|cartao de credito|pagamento cartao|pagto cartao|pag cartao|aplicacao|resgate|poupanca|mesma titularidade|entre contas|transferencia propria)\b/.test(t.key);
 // Transferência entre contas da mesma pessoa (não é aplicação, resgate nem pagamento de fatura).
@@ -131,10 +134,18 @@ export function classify(raw, s){
   const cardPays = raw.filter(t => t.acct !== 'bank' && t.cardId !== 'manual' && t.kind === 'in' &&
     (t.isPayment || looksLikeBillPayment({ ...t, key: normDesc(t.desc) })));
   const paidFromBank = t => cardPays.some(p => Math.abs(p.amount - t.amount) < 0.01 && Math.abs(dayDiff(p.date, t.date)) <= 5);
-  const bankOuts = raw.filter(o => o.acct === 'bank' && o.kind === 'out');
-  const fromTracked = t => bankOuts.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
-  const bankIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in');
-  const toTracked = t => bankIns.some(o => o.cardId !== t.cardId && Math.abs(o.amount - t.amount) < 0.01 && Math.abs(dayDiff(o.date, t.date)) <= 3);
+  // Transferência entre duas contas que estão no app: a saída de uma e a entrada da outra, com o mesmo valor, em até
+  // 3 dias. Cada saída forma par com uma entrada só (a de data mais próxima), para a mesma entrada não "explicar"
+  // duas saídas (ex.: a transferência e um saque do mesmo valor no mesmo dia). Saque e depósito em dinheiro não entram.
+  const trackedOut = new Set(), trackedIn = new Set(), trPairs = [];
+  const bankIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in' && !isCash(o));
+  for (const o of raw.filter(x => x.acct === 'bank' && x.kind === 'out' && !isCash(x)))
+    for (const i of bankIns) { const dd = Math.abs(dayDiff(i.date, o.date));
+      if (i.cardId !== o.cardId && Math.abs(i.amount - o.amount) < 0.01 && dd <= 3) trPairs.push({ o: String(o.id), i: String(i.id), dd, k: o.date + '|' + o.id + '|' + i.id }); }
+  trPairs.sort((a, b) => a.dd - b.dd || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
+  for (const p of trPairs) if (!trackedOut.has(p.o) && !trackedIn.has(p.i)) { trackedOut.add(p.o); trackedIn.add(p.i); }
+  const fromTracked = t => trackedIn.has(String(t.id));
+  const toTracked = t => trackedOut.has(String(t.id));
   // Nomes do titular, aprendidos das transferências que o banco marca como "mesma titularidade" (o nome vem depois
   // do "|"). Qualquer outra transferência com esse nome também é entre contas suas, mesmo vindo como Pix comum.
   const ownNames = new Set();
@@ -147,11 +158,11 @@ export function classify(raw, s){
   // Ida e volta: uma saída e uma entrada na conta com quase o mesmo valor (a partir de R$ 300, até 0,5% ou R$ 1
   // de diferença), em até 10 dias, são o mesmo dinheiro indo e voltando: nem gasto nem renda.
   const roundTrip = new Set();
-  const rtIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in' && o.amount >= 300 && !looksLoan({ ...o, key: normDesc(o.desc) }));
+  const rtIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in' && o.amount >= 300 && !isCash(o) && !trackedIn.has(String(o.id)) && !looksLoan({ ...o, key: normDesc(o.desc) }));
   // Os pares saem do melhor para o pior (valor mais próximo, depois data mais próxima, depois id), para o
   // resultado não depender da ordem em que os lançamentos chegaram (do banco ou da nuvem).
   const rtPairs = [];
-  for (const o of raw.filter(x => x.acct === 'bank' && x.kind === 'out' && x.amount >= 300 && !paidFromBank(x)))
+  for (const o of raw.filter(x => x.acct === 'bank' && x.kind === 'out' && x.amount >= 300 && !isCash(x) && !trackedOut.has(String(x.id)) && !paidFromBank(x)))
     for (const i of rtIns) { const da = Math.abs(i.amount - o.amount), dd = Math.abs(dayDiff(i.date, o.date));
       if (da <= Math.max(1, o.amount * 0.005) && dd <= 10) rtPairs.push({ o: String(o.id), i: String(i.id), da: Math.round(da * 100), dd, k: o.date + '|' + o.id + '|' + i.id }); }
   rtPairs.sort((a, b) => a.da - b.da || a.dd - b.dd || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
@@ -161,7 +172,9 @@ export function classify(raw, s){
     t.key = normDesc(t.desc);
     t.cm = t.instT > 1 && t.billMonth ? t.billMonth : finOf(t.date, s);
     if (t.acct === 'bank' && !t.isPayment) {
-      if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
+      // Saque é gasto (o dinheiro sai para a carteira, que o app não acompanha); depósito em dinheiro é entrada.
+      if (isCash(t)) t.category = t.kind === 'out' ? 'Saque' : 'Depósito em dinheiro';
+      else if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
       else if (roundTrip.has(String(t.id))) t.category = INTERNAL;
       else if (looksInternal(t) || ownByName(t)) t.category = !(looksOwnTransfer(t) || ownByName(t)) ? INTERNAL : t.kind === 'in' ? (fromTracked(t) ? INTERNAL : OWN_IN) : (toTracked(t) ? INTERNAL : OWN_OUT);
