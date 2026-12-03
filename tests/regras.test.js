@@ -887,3 +887,18 @@ test('saque é gasto inteiro e depósito em dinheiro é entrada; transferência 
   assert.ok(S.v.includes('sq'));
   assert.ok(app.run(`incomeFor(ui.month).bankList.some(t => t.id === 'dp')`));
 });
+
+test('o quadro do saldo aparece sempre no mês atual, mesmo quando é o orçamento que limita', () => {
+  const d = shift(0);
+  setData([
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
+    { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 6000, kind: 'out' }
+  ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 3000 }] });
+  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
+  const h = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`);
+  assert.match(h, /class="hero three"/);
+  const txt = h.replace(/<[^>]+>/g, ' ');
+  assert.match(txt, /Saldo nas contas\s*R\$\s?3\.000,00/);
+  assert.match(txt, /Sobra pelo saldo\s*R\$\s?3\.000,00/);
+  assert.match(txt, /o mês já passou da renda/);
+});

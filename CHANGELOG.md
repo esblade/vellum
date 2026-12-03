@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.3 — 03/12/2026
+
+- Melhorado: no mês atual, o quadro "Saldo nas contas" (saldo − faturas do mês − contas a cair) aparece sempre ao lado da renda, não só quando é ele que limita o valor. O topo não muda mais de formato conforme os números, e a frase embaixo do valor diz qual dos dois limita.
+
 ## 1.20.2 — 03/12/2026
 
 - Corrigido: a renda e o dia a dia mudavam depois de atualizar com o banco (ex.: R$ 3.000 a mais no dia a dia e R$ 500 a menos na renda). A regra de "ida e volta" (dinheiro que sai e volta com o mesmo valor em poucos dias) juntava a primeira entrada que achava, e essa ordem muda entre os dados salvos e os que chegam do banco. Agora ela escolhe sempre o melhor par (valor mais próximo, depois a data mais próxima), e o resultado é o mesmo em qualquer ordem. A função do servidor segue a mesma regra.
