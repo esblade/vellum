@@ -2811,7 +2811,7 @@ function heroFree(P, S, I, c){
   const fixedAll = S.fixedTotal + S.pendingTotal;
   const budgetLeft = I.total - fixedAll - S.varTotal;
   // O que sobra do orçamento nunca pode passar do dinheiro que você tem de verdade.
-  const R = P.isCur ? realCash(c, S, I) : null, byCash = !!R && R.cash < budgetLeft;
+  const R = P.isCur ? realCash(c, S, I) : null, byCash = !!R && R.cash < budgetLeft, showCash = !!R;   // o quadro do saldo aparece sempre no mês atual
   const left = byCash ? R.cash : budgetLeft;
   const daysLeft = Math.max(1, end - P.day + 1);
   const endLeft = I.total - (isCur ? P.projection : P.total + (S.loanOut || 0));
@@ -2825,14 +2825,14 @@ function heroFree(P, S, I, c){
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${stale ? `<span class="pill hf-upd">Atualizando com o banco… estes valores são de ${new Date(data.syncedAt).toLocaleString('pt-BR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }).replace('.', '')} e podem mudar</span>` : pill}
-       ${byCash ? `<span class="hero-sub">Vale o menor dos dois: pelo orçamento sobrariam <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>, mas o dinheiro na conta só cobre <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>.</span>` : ''}
-       ${byCash && left <= 0 ? '' : `<span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`}`
+       ${showCash ? `<span class="hero-sub">Vale o menor dos dois: ${byCash ? `pelo orçamento sobrariam <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>, mas o dinheiro na conta só cobre <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>` : `pelo dinheiro na conta sobrariam <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>, mas pelo orçamento ${budgetLeft < 0 ? 'o mês já passou da renda' : `sobram só <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>`}`}.</span>` : ''}
+       ${showCash && left <= 0 ? '' : `<span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`}`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
        ${pill}
        <span class="hero-sub">${Math.round(Math.abs(endLeft) / I.total * 100)}% da renda · gastos de ${money0(P.total)}</span>`;
   const calc = (op, name, val, sub = '', color = '') => `<div class="hf-c"><span>${op}</span><span>${color ? `<i style="background:${color}"></i>` : ''}${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num">${val}</b></div>`;
-  return `<section class="hero${byCash ? ' three' : ''}">
+  return `<section class="hero${showCash ? ' three' : ''}">
     <div class="hero-main">${main}</div>
     <div class="hero-inc${stale ? ' hf-old' : ''}">
       <div class="hero-row"><span>Renda de ${esc(mName(ym))}${withExp ? ' (com previstos)' : ''}</span><button class="hero-link" type="button" data-action="income">${ic('edit')}Editar renda</button></div>
@@ -2844,17 +2844,17 @@ function heroFree(P, S, I, c){
         ${calc('−', 'Contas fixas e parcelas pagas', money(S.fixedTotal), '', 'rgba(255,255,255,.5)')}
         ${S.pendingTotal ? calc('−', 'Contas fixas que ainda vão cair', money(S.pendingTotal), plural(S.pending.length, 'conta', 'contas'), 'rgba(255,255,255,.3)') : ''}
         ${calc('−', 'Dia a dia', money(S.varTotal), '', '#B7A8FF')}
-        <div class="hf-c hf-total"><span>=</span><span>${budgetLeft >= 0 ? (isCur ? (byCash ? 'Sobra pelo orçamento' : 'Ainda dá para gastar') : 'Sobrou') : 'Passou da renda'}</span><b class="num">${budgetLeft < 0 ? '−' : ''}${money(Math.abs(budgetLeft))}</b></div>
+        <div class="hf-c hf-total"><span>=</span><span>${budgetLeft >= 0 ? (isCur ? (showCash ? 'Sobra pelo orçamento' : 'Ainda dá para gastar') : 'Sobrou') : 'Passou da renda'}</span><b class="num">${budgetLeft < 0 ? '−' : ''}${money(Math.abs(budgetLeft))}</b></div>
       </div>
     </div>
-    ${byCash ? `<div class="hero-inc hf-cashbox${stale ? ' hf-old' : ''}">
+    ${showCash ? `<div class="hero-inc hf-cashbox${stale ? ' hf-old' : ''}">
       <div class="hero-row"><span>Saldo nas contas</span></div>
       <b class="hero-inc-val num">${R.bal < 0 ? '−' : ''}${money(Math.abs(R.bal))}</b>
       <div class="hf-calc">
         ${R.exp ? calc('+', 'Renda prevista', money(R.exp)) : ''}
         ${R.items.map(x => calc('−', `Fatura ${esc(x.card.name)}`, money(x.amount), `vence ${shortDate(x.due)} · <button class="hf-paid" type="button" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" title="Se você já pagou por uma conta que o app não acompanha">já paguei</button>`)).join('')}
         ${R.fixed ? calc('−', 'Contas fixas que ainda vão cair', money(R.fixed)) : ''}
-        <div class="hf-c hf-total"><span>=</span><span>Ainda dá para gastar</span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>
+        <div class="hf-c hf-total"><span>=</span><span>${byCash ? 'Ainda dá para gastar' : R.cash < 0 ? 'Falta na conta' : 'Sobra pelo saldo'}</span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>
       </div>
     </div>` : ''}
   </section>`;
