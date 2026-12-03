@@ -2,6 +2,11 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.7 — 03/12/2026
+
+- Melhorado: quando passou da renda ou falta dinheiro na conta, o valor do topo fica vermelho de verdade (antes era um rosa claro), e o título também fica avermelhado.
+- Corrigido: a frase embaixo do valor não diz mais "sobrariam −R$ X". Agora diz "faltariam R$ X" ou "na conta faltam R$ X".
+
 ## 1.20.6 — 03/12/2026
 
 - Melhorado: quando não sobra nada, o topo não mostra mais "Ainda dá para gastar −R$ X". O título vira "Passou da renda" (quando é o orçamento que limita) ou "Falta na conta" (quando é o saldo), com o valor em vermelho e sem o sinal de menos.

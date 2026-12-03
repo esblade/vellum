@@ -496,7 +496,8 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-row small{display:block;font-size:.72rem;color:rgba(255,255,255,.55)}
 .hf-row b{color:#fff;font-weight:700}
 .hero-sub b{color:#fff}
-.neg-h{color:#FFB3C0}
+.neg-h{color:#FF5D73}
+.neg-l{color:#FF9AA8;font-weight:600}
 .stack{display:flex;flex-direction:column;gap:18px;min-width:0}
 .legend i.line.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px) !important}
 .bud-track{position:relative;grid-column:2/-1}
@@ -2835,12 +2836,14 @@ function heroFree(P, S, I, c){
     : d == null ? '' : `<span class="pill ${d > 0.5 ? 'up' : d < -0.5 ? 'down' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(Math.round(d))}% de gastos vs ${esc(mName(P.prev))}</span>`;
   const withExp = isCur && I.expected > 0;
   const main = isCur
-    ? `<span class="hero-lbl">${left >= 0 ? 'Ainda dá para gastar' : byCash ? 'Falta na conta' : 'Passou da renda'} em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
+    ? `<span class="hero-lbl${left < 0 ? ' neg-l' : ''}">${left >= 0 ? 'Ainda dá para gastar' : byCash ? 'Falta na conta' : 'Passou da renda'} em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${money(Math.abs(left))}</span>
        ${stale ? `<span class="pill hf-upd">Atualizando com o banco… estes valores são de ${new Date(data.syncedAt).toLocaleString('pt-BR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }).replace('.', '')} e podem mudar</span>` : pill}
-       ${showCash ? `<span class="hero-sub">Vale o menor dos dois: ${byCash ? `pelo orçamento sobrariam <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>, mas o dinheiro na conta só cobre <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>` : `pelo dinheiro na conta sobrariam <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>, mas pelo orçamento ${budgetLeft < 0 ? 'o mês já passou da renda' : `sobram só <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>`}`}.</span>` : ''}
+       ${showCash ? `<span class="hero-sub">Vale o menor dos dois: ${byCash
+         ? `pelo orçamento ${budgetLeft >= 0 ? 'sobrariam' : 'faltariam'} <b>${money0(Math.abs(budgetLeft))}</b>, mas ${R.cash >= 0 ? `o dinheiro na conta só cobre <b>${money0(R.cash)}</b>` : `na conta faltam <b>${money0(-R.cash)}</b>`}`
+         : `pelo dinheiro na conta ${R.cash >= 0 ? 'sobrariam' : 'faltariam'} <b>${money0(Math.abs(R.cash))}</b>, mas ${budgetLeft >= 0 ? `pelo orçamento sobram só <b>${money0(budgetLeft)}</b>` : `o mês já passou da renda em <b>${money0(-budgetLeft)}</b>`}`}.</span>` : ''}
        ${showCash && left <= 0 ? '' : `<span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`}`
-    : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
+    : `<span class="hero-lbl${endLeft < 0 ? ' neg-l' : ''}">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
        ${pill}
        <span class="hero-sub">${Math.round(Math.abs(endLeft) / I.total * 100)}% da renda · gastos de ${money0(P.total)}</span>`;
