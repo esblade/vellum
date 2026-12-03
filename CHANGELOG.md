@@ -2,6 +2,11 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.1 — 03/12/2026
+
+- Melhorado: quando o dinheiro na conta limita o quanto ainda dá para gastar, o topo fica em três blocos lado a lado: o valor, a conta pela renda e a conta pelo saldo. Cada fatura que vence no mês aparece no bloco do saldo, com o botão "já paguei". O topo ficou bem mais baixo.
+- Corrigido: nesse caso, o aviso verde "sobram R$ X no fim do mês" (que vem do orçamento) contradizia o valor negativo. Agora ele mostra quanto falta na conta para as faturas e as contas do mês.
+
 ## 1.20.0 — 03/12/2026
 
 - Novo: em "Para onde foi o dinheiro", a linha "Outros N categorias" mostra quais categorias estão dentro dela e, ao tocar, abre a lista completa. "Mostrar só as 6 maiores" volta ao resumo.
