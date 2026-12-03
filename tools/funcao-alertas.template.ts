@@ -103,10 +103,14 @@ export function classify(raw, s){
   // de diferença), em até 10 dias, são o mesmo dinheiro indo e voltando: nem gasto nem renda.
   const roundTrip = new Set();
   const rtIns = raw.filter(o => o.acct === 'bank' && o.kind === 'in' && o.amount >= 300 && !looksLoan({ ...o, key: normDesc(o.desc) }));
-  for (const o of raw.filter(x => x.acct === 'bank' && x.kind === 'out' && x.amount >= 300 && !paidFromBank(x)).sort((a, b) => a.date.localeCompare(b.date))) {
-    const m = rtIns.find(i => !roundTrip.has(i.id) && Math.abs(i.amount - o.amount) <= Math.max(1, o.amount * 0.005) && Math.abs(dayDiff(i.date, o.date)) <= 10);
-    if (m) { roundTrip.add(o.id); roundTrip.add(m.id); }
-  }
+  // Os pares saem do melhor para o pior (valor mais próximo, depois data mais próxima, depois id), para o
+  // resultado não depender da ordem em que os lançamentos chegaram (do banco ou da nuvem).
+  const rtPairs = [];
+  for (const o of raw.filter(x => x.acct === 'bank' && x.kind === 'out' && x.amount >= 300 && !paidFromBank(x)))
+    for (const i of rtIns) { const da = Math.abs(i.amount - o.amount), dd = Math.abs(dayDiff(i.date, o.date));
+      if (da <= Math.max(1, o.amount * 0.005) && dd <= 10) rtPairs.push({ o: String(o.id), i: String(i.id), da: Math.round(da * 100), dd, k: o.date + '|' + o.id + '|' + i.id }); }
+  rtPairs.sort((a, b) => a.da - b.da || a.dd - b.dd || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
+  for (const p of rtPairs) if (!roundTrip.has(p.o) && !roundTrip.has(p.i)) { roundTrip.add(p.o); roundTrip.add(p.i); }
   return raw.flatMap(t0 => {
     const t = { ...t0 };
     t.key = normDesc(t.desc);
@@ -114,7 +118,7 @@ export function classify(raw, s){
     if (t.acct === 'bank' && !t.isPayment) {
       if (t.kind === 'out' && paidFromBank(t)) t.category = PAYMENT;
       else if (t.kind === 'in' && looksLoan(t)) t.category = LOAN_IN;
-      else if (roundTrip.has(t.id)) t.category = INTERNAL;
+      else if (roundTrip.has(String(t.id))) t.category = INTERNAL;
       else if (looksInternal(t) || ownByName(t)) t.category = !(looksOwnTransfer(t) || ownByName(t)) ? INTERNAL : t.kind === 'in' ? (fromTracked(t) ? INTERNAL : OWN_IN) : (toTracked(t) ? INTERNAL : OWN_OUT);
     } else if (t.acct !== 'bank' && !t.isPayment && looksLikeBillPayment(t)) t.category = PAYMENT;
     else if (t.acct !== 'bank' && !t.isPayment && looksBillFinancing(t)) t.category = BILL_FIN;
