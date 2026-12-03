@@ -2835,8 +2835,8 @@ function heroFree(P, S, I, c){
     : d == null ? '' : `<span class="pill ${d > 0.5 ? 'up' : d < -0.5 ? 'down' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(Math.round(d))}% de gastos vs ${esc(mName(P.prev))}</span>`;
   const withExp = isCur && I.expected > 0;
   const main = isCur
-    ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
-       <span class="hero-val num${left < 0 ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
+    ? `<span class="hero-lbl">${left >= 0 ? 'Ainda dá para gastar' : byCash ? 'Falta na conta' : 'Passou da renda'} em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
+       <span class="hero-val num${left < 0 ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${money(Math.abs(left))}</span>
        ${stale ? `<span class="pill hf-upd">Atualizando com o banco… estes valores são de ${new Date(data.syncedAt).toLocaleString('pt-BR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }).replace('.', '')} e podem mudar</span>` : pill}
        ${showCash ? `<span class="hero-sub">Vale o menor dos dois: ${byCash ? `pelo orçamento sobrariam <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>, mas o dinheiro na conta só cobre <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>` : `pelo dinheiro na conta sobrariam <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>, mas pelo orçamento ${budgetLeft < 0 ? 'o mês já passou da renda' : `sobram só <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>`}`}.</span>` : ''}
        ${showCash && left <= 0 ? '' : `<span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`}`
