@@ -902,3 +902,16 @@ test('o quadro do saldo aparece sempre no mês atual, mesmo quando é o orçamen
   assert.match(txt, /Sobra pelo saldo\s*R\$\s?3\.000,00/);
   assert.match(txt, /o mês já passou da renda/);
 });
+
+test('pagamento de empréstimo conta como conta fixa, não como dia a dia', () => {
+  const d = shift(0);
+  setData([
+    { id: 'e', cardId: 'b1', acct: 'bank', catRaw: 'Loans and financing', date: d, desc: 'PAGAMENTO EMPRESTIMO EXEMPLO', category: 'Empréstimos e financiamentos', amount: 1200, kind: 'out' },
+    { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 300, kind: 'out' }
+  ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 1000 }] });
+  app.run(`ui.month = curYM(); ui.card = 'all'`);
+  const S = app.run(`(() => { const s = splitMonth(context(), curYM()); return { fixed: s.fixed.map(t => t.id), variable: s.variable.map(t => t.id) }; })()`);
+  assert.ok(S.fixed.includes('e'));
+  assert.ok(!S.variable.includes('e'));
+  assert.ok(S.variable.includes('m'));
+});

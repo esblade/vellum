@@ -2399,7 +2399,7 @@ function recurringCalc(c){
 
 // Contas fixas: o que se repete todo mês (aluguel, contas, assinaturas), parcelas e categorias de moradia e afins.
 // O resto é o "dia a dia": mercado, delivery, transporte, compras… o que dá para controlar.
-const FIXED_CATS = new Set(['Aluguel', 'Moradia', 'Contas da casa', 'Condomínio', 'Telefone e internet', 'Plano de saúde', 'Seguros', 'Escola', 'Faculdade', 'TV por assinatura', 'Financiamento']);
+const FIXED_CATS = new Set(['Aluguel', 'Moradia', 'Contas da casa', 'Condomínio', 'Telefone e internet', 'Plano de saúde', 'Seguros', 'Escola', 'Faculdade', 'TV por assinatura', 'Financiamento', 'Empréstimos e financiamentos', 'Empréstimo']);
 function fixedOf(c){ const keys = new Set(recurring(c).map(r => r.last.key)); return t => t.instT > 1 || FIXED_CATS.has(t.category) || keys.has(t.key); }
 // Parcelas de empréstimo que você deve e que vencem no mês. Só entram empréstimos com parcelas e 1º vencimento
 // definidos (sem prazo, não há como saber quando pagar). Se a parcela já aparece como gasto na conta ou no cartão
