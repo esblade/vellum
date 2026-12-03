@@ -683,9 +683,9 @@ test('Ainda dá para gastar nunca passa do dinheiro que existe de verdade', () =
   app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
   const txt = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
   // pelo orçamento sobrariam 9.000 (10.000 − 1.000), mas na conta há 2.000 e a fatura aberta é de 1.000
-  assert.match(txt, /Limitado ao dinheiro na conta/);
-  assert.equal((txt.match(/Saldo nas contas/g) || []).length, 1);   // a conta aparece uma vez só
-  assert.match(txt, /Pelo dinheiro na conta[\s\S]*?R\$\s?1\.000,00/);
+  assert.match(txt, /Vale o menor dos dois/);
+  assert.equal((txt.match(/Saldo nas contas/g) || []).length, 1);   // a conta do dinheiro aparece uma vez só
+  assert.match(txt, /Saldo nas contas\s*R\$\s?2\.000,00[\s\S]*?Fatura Cartão[\s\S]*?Ainda dá para gastar\s*R\$\s?1\.000,00/);
 });
 
 test('dinheiro real: fatura que vence depois do fim do mês não sai do saldo de agora; fatura paga pela conta conta como paga', () => {
@@ -701,7 +701,7 @@ test('dinheiro real: fatura que vence depois do fim do mês não sai do saldo de
   const close = (() => { const x = new Date(endM + 'T12:00:00'); x.setDate(x.getDate() - 2); return isoOf(x); })();
   setData(base, { cards: [{ id: 'c1', name: 'Cartão', close, due: after, limit: 9000, available: 8000 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
   app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
-  assert.match(hero(), /Faturas que vencem até [^R]*R\$\s?0,00/);   // a fatura que vence depois do fim do mês fica de fora
+  assert.doesNotMatch(hero(), /Fatura Cartão/);   // a fatura que vence depois do fim do mês fica de fora
   // fatura fechada paga pela conta corrente (o cartão não mandou o crédito): não conta como em aberto
   setData([
     { id: 'old', cardId: 'c1', date: shift(-12), desc: 'Compra antiga', category: 'Compras', amount: 700, kind: 'out' },

@@ -617,8 +617,6 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .mrange{font-size:.66rem;font-weight:600;color:var(--muted);font-family:var(--font)}
 
 /* Faturas no "dinheiro real" */
-.hf-bills{display:flex;flex-direction:column;gap:4px;margin-top:2px}
-.hf-bills>span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .hf-paid{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:99px;font:inherit;font-size:.7rem;font-weight:600;padding:2px 9px;cursor:pointer}
 .hf-paid:hover{background:rgba(255,255,255,.24)}
 
@@ -633,11 +631,15 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-upd{background:rgba(255,255,255,.12);color:#fff}
 
 /* Conta pelo dinheiro na conta */
-.hf-cash{margin-top:10px;padding-top:8px;border-top:1px dashed rgba(255,255,255,.22)}
-.hf-cash-t{display:block;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,.55);margin-bottom:2px}
 
 /* Outras categorias */
 .crow-more{display:block;font-size:.74rem;color:var(--muted);margin-top:2px}
+
+/* Topo em três blocos: valor, renda e dinheiro nas contas */
+.hero.three{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.hf-cashbox .hf-paid{margin-left:4px;padding:1px 8px;font-size:.66rem}
+@media (max-width:1180px){ .hero.three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .hero.three .hero-main{grid-column:1 / -1} }
+@media (max-width:860px){ .hero.three{grid-template-columns:minmax(0,1fr)} }
 
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
@@ -2799,22 +2801,21 @@ function heroFree(P, S, I, c){
   const base = Math.max(I.total, fixedAll + S.varTotal) || 1, w = v => Math.max(0, v / base * 100).toFixed(1);
   const d = P.delta;
   const pill = isCur
-    ? `<span class="pill ${endLeft >= 0 ? 'down' : 'up'}">${endLeft >= 0 ? `No ritmo atual, sobram ${money0(endLeft)} no fim do mês` : `No ritmo atual, o mês fecha ${money0(-endLeft)} acima da renda`}</span>`
+    ? (byCash && endLeft >= 0) ? (R.cash < 0 ? `<span class="pill up">Falta ${money0(-R.cash)} na conta para as faturas e contas do mês</span>` : '') : `<span class="pill ${endLeft >= 0 ? 'down' : 'up'}">${endLeft >= 0 ? `No ritmo atual, sobram ${money0(endLeft)} no fim do mês` : `No ritmo atual, o mês fecha ${money0(-endLeft)} acima da renda`}</span>`
     : d == null ? '' : `<span class="pill ${d > 0.5 ? 'up' : d < -0.5 ? 'down' : ''}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${Math.abs(Math.round(d))}% de gastos vs ${esc(mName(P.prev))}</span>`;
   const withExp = isCur && I.expected > 0;
   const main = isCur
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${stale ? `<span class="pill hf-upd">Atualizando com o banco… estes valores são de ${new Date(data.syncedAt).toLocaleString('pt-BR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }).replace('.', '')} e podem mudar</span>` : pill}
-       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro na conta. Pelo orçamento sobrariam ${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}.</span>
-       <span class="hero-sub hf-bills">${R.items.map(x => `<span>${esc(x.card.name)} <b>${money0(x.amount)}</b> · vence ${shortDate(x.due)} <button class="hf-paid" type="button" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" title="Se você já pagou por uma conta que o app não acompanha">já paguei</button></span>`).join('')}</span>` : ''}
-       <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
+       ${byCash ? `<span class="hero-sub">Vale o menor dos dois: pelo orçamento sobrariam <b>${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}</b>, mas o dinheiro na conta só cobre <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>.</span>` : ''}
+       ${byCash && left <= 0 ? '' : `<span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`}`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
        <span class="hero-val num${endLeft < 0 ? ' neg-h' : ''}">${money(Math.abs(endLeft))}</span>
        ${pill}
        <span class="hero-sub">${Math.round(Math.abs(endLeft) / I.total * 100)}% da renda · gastos de ${money0(P.total)}</span>`;
   const calc = (op, name, val, sub = '', color = '') => `<div class="hf-c"><span>${op}</span><span>${color ? `<i style="background:${color}"></i>` : ''}${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num">${val}</b></div>`;
-  return `<section class="hero">
+  return `<section class="hero${byCash ? ' three' : ''}">
     <div class="hero-main">${main}</div>
     <div class="hero-inc${stale ? ' hf-old' : ''}">
       <div class="hero-row"><span>Renda de ${esc(mName(ym))}${withExp ? ' (com previstos)' : ''}</span><button class="hero-link" type="button" data-action="income">${ic('edit')}Editar renda</button></div>
@@ -2827,16 +2828,18 @@ function heroFree(P, S, I, c){
         ${S.pendingTotal ? calc('−', 'Contas fixas que ainda vão cair', money(S.pendingTotal), plural(S.pending.length, 'conta', 'contas'), 'rgba(255,255,255,.3)') : ''}
         ${calc('−', 'Dia a dia', money(S.varTotal), '', '#B7A8FF')}
         <div class="hf-c hf-total"><span>=</span><span>${budgetLeft >= 0 ? (isCur ? (byCash ? 'Sobra pelo orçamento' : 'Ainda dá para gastar') : 'Sobrou') : 'Passou da renda'}</span><b class="num">${budgetLeft < 0 ? '−' : ''}${money(Math.abs(budgetLeft))}</b></div>
-        ${byCash ? `<div class="hf-cash">
-          <span class="hf-cash-t">Pelo dinheiro na conta</span>
-          ${calc('+', 'Saldo nas contas', money(R.bal))}
-          ${R.exp ? calc('+', 'Renda prevista', money(R.exp)) : ''}
-          ${calc('−', `Faturas que vencem até ${shortDate(R.end)}`, money(R.cards), plural(R.items.length, 'cartão', 'cartões'))}
-          ${R.fixed ? calc('−', 'Contas fixas que ainda vão cair', money(R.fixed)) : ''}
-          <div class="hf-c hf-total"><span>=</span><span>Ainda dá para gastar</span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>
-        </div>` : ''}
       </div>
     </div>
+    ${byCash ? `<div class="hero-inc hf-cashbox${stale ? ' hf-old' : ''}">
+      <div class="hero-row"><span>Saldo nas contas</span></div>
+      <b class="hero-inc-val num">${R.bal < 0 ? '−' : ''}${money(Math.abs(R.bal))}</b>
+      <div class="hf-calc">
+        ${R.exp ? calc('+', 'Renda prevista', money(R.exp)) : ''}
+        ${R.items.map(x => calc('−', `Fatura ${esc(x.card.name)}`, money(x.amount), `vence ${shortDate(x.due)} · <button class="hf-paid" type="button" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" title="Se você já pagou por uma conta que o app não acompanha">já paguei</button>`)).join('')}
+        ${R.fixed ? calc('−', 'Contas fixas que ainda vão cair', money(R.fixed)) : ''}
+        <div class="hf-c hf-total"><span>=</span><span>Ainda dá para gastar</span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>
+      </div>
+    </div>` : ''}
   </section>`;
 }
 
