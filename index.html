@@ -632,6 +632,10 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-old{opacity:.55;transition:opacity .3s}
 .hf-upd{background:rgba(255,255,255,.12);color:#fff}
 
+/* Conta pelo dinheiro na conta */
+.hf-cash{margin-top:10px;padding-top:8px;border-top:1px dashed rgba(255,255,255,.22)}
+.hf-cash-t{display:block;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,.55);margin-bottom:2px}
+
 /* Banner */
 .banner{padding:12px 18px;border-radius:16px;background:var(--accent-soft);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.9rem}
 .banner.err{background:var(--danger-soft)}
@@ -2798,7 +2802,7 @@ function heroFree(P, S, I, c){
     ? `<span class="hero-lbl">Ainda dá para gastar em ${esc(mName(ym))}${withExp ? ', contando a renda prevista' : ''}</span>
        <span class="hero-val num${left < 0 ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${left < 0 ? '−' : ''}${money(Math.abs(left))}</span>
        ${stale ? `<span class="pill hf-upd">Atualizando com o banco… estes valores são de ${new Date(data.syncedAt).toLocaleString('pt-BR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }).replace('.', '')} e podem mudar</span>` : pill}
-       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro que você tem: saldo ${money0(R.bal)}${R.exp ? ` + previsto ${money0(R.exp)}` : ''} − faturas que vencem até ${shortDate(R.end)} ${money0(R.cards)}${R.fixed ? ` − contas que ainda vão cair ${money0(R.fixed)}` : ''} = <b>${R.cash < 0 ? '−' : ''}${money0(Math.abs(R.cash))}</b>. Pelo orçamento sobrariam ${money0(budgetLeft)}.</span>
+       ${byCash ? `<span class="hero-sub">Limitado ao dinheiro na conta. Pelo orçamento sobrariam ${budgetLeft < 0 ? '−' : ''}${money0(Math.abs(budgetLeft))}.</span>
        <span class="hero-sub hf-bills">${R.items.map(x => `<span>${esc(x.card.name)} <b>${money0(x.amount)}</b> · vence ${shortDate(x.due)} <button class="hf-paid" type="button" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" title="Se você já pagou por uma conta que o app não acompanha">já paguei</button></span>`).join('')}</span>` : ''}
        <span class="hero-sub">${left > 0 ? `Dá cerca de <b>${money0(left / daysLeft)} por dia</b> até ${endTxt}.${P.day > 1 ? ` Até agora, o dia a dia foi de ${money0(S.varTotal / Math.max(1, P.day))} por dia.` : ''}` : 'O dia a dia já passou do que sobra da renda depois das contas fixas.'}</span>`
     : `<span class="hero-lbl">${endLeft >= 0 ? 'Sobrou' : 'Faltou'} em ${esc(mName(ym))}</span>
@@ -2819,7 +2823,14 @@ function heroFree(P, S, I, c){
         ${S.pendingTotal ? calc('−', 'Contas fixas que ainda vão cair', money(S.pendingTotal), plural(S.pending.length, 'conta', 'contas'), 'rgba(255,255,255,.3)') : ''}
         ${calc('−', 'Dia a dia', money(S.varTotal), '', '#B7A8FF')}
         <div class="hf-c hf-total"><span>=</span><span>${budgetLeft >= 0 ? (isCur ? (byCash ? 'Sobra pelo orçamento' : 'Ainda dá para gastar') : 'Sobrou') : 'Passou da renda'}</span><b class="num">${budgetLeft < 0 ? '−' : ''}${money(Math.abs(budgetLeft))}</b></div>
-        ${byCash ? `<div class="hf-c hf-total"><span>≤</span><span>Pelo dinheiro na conta<small>saldo − faturas até ${shortDate(R.end)} − contas a cair${R.exp ? ' + previsto' : ''}</small></span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>` : ''}
+        ${byCash ? `<div class="hf-cash">
+          <span class="hf-cash-t">Pelo dinheiro na conta</span>
+          ${calc('+', 'Saldo nas contas', money(R.bal))}
+          ${R.exp ? calc('+', 'Renda prevista', money(R.exp)) : ''}
+          ${calc('−', `Faturas que vencem até ${shortDate(R.end)}`, money(R.cards), plural(R.items.length, 'cartão', 'cartões'))}
+          ${R.fixed ? calc('−', 'Contas fixas que ainda vão cair', money(R.fixed)) : ''}
+          <div class="hf-c hf-total"><span>=</span><span>Ainda dá para gastar</span><b class="num">${R.cash < 0 ? '−' : ''}${money(Math.abs(R.cash))}</b></div>
+        </div>` : ''}
       </div>
     </div>
   </section>`;
