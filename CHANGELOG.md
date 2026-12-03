@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.6 — 03/12/2026
+
+- Melhorado: quando não sobra nada, o topo não mostra mais "Ainda dá para gastar −R$ X". O título vira "Passou da renda" (quando é o orçamento que limita) ou "Falta na conta" (quando é o saldo), com o valor em vermelho e sem o sinal de menos.
+
 ## 1.20.5 — 03/12/2026
 
 - Corrigido: pagamento de empréstimo (categoria Empréstimos e financiamentos) agora conta em "Contas fixas e parcelas", não no dia a dia. O valor do "Ainda dá para gastar" não muda, só a divisão entre o que é fixo e o que é dia a dia (e "Para onde foi o dinheiro" deixa de mostrar o empréstimo como gasto do dia a dia).

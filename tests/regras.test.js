@@ -915,3 +915,25 @@ test('pagamento de empréstimo conta como conta fixa, não como dia a dia', () =
   assert.ok(!S.variable.includes('e'));
   assert.ok(S.variable.includes('m'));
 });
+
+test('topo negativo: "Passou da renda" ou "Falta na conta", com o valor sem sinal de menos', () => {
+  const d = shift(0);
+  const hero = () => app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
+  // orçamento limita: renda 5.000, gasto 6.000, saldo 3.000
+  setData([
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
+    { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 6000, kind: 'out' }
+  ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 3000 }] });
+  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
+  let t = hero();
+  assert.match(t, /Passou da renda em \S+\s+R\$\s?1\.000,00/);
+  assert.doesNotMatch(t, /Ainda dá para gastar em/);
+  // saldo limita: renda 5.000, gasto 1.000, saldo −500
+  setData([
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
+    { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 1000, kind: 'out' }
+  ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: -500 }] });
+  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
+  t = hero();
+  assert.match(t, /Falta na conta em \S+\s+R\$\s?500,00/);
+});
