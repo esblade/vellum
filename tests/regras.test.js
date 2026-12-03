@@ -829,3 +829,19 @@ test('ao abrir com dados antigos, o topo avisa que está atualizando com o banco
   assert.doesNotMatch(hero(), /Atualizando com o banco/);
   app.run(`busy = false`);
 });
+
+test('"Outros N categorias" abre a lista completa do dia a dia', () => {
+  const d = shift(0);
+  const cs = ['Mercado', 'Restaurantes', 'Transporte', 'Saúde', 'Lazer', 'Educação', 'Vestuário', 'Compras'];
+  setData(cs.map((c, i) => ({ id: 'v' + i, cardId: 'c1', date: d, desc: 'LOJA ' + i, category: c, amount: 1000 - i * 100, kind: 'out' })));
+  app.run(`ui.month = curYM(); ui.card = 'all'; prefs.groupCats = false; ui.catsAll = false`);
+  const view = () => app.run(`viewInicio(context())`).replace(/<[^>]+>/g, ' ');
+  let txt = view();
+  assert.match(txt, /Outros 2 categorias/);
+  assert.match(txt, /Vestuário, Compras/);   // mostra quais estão dentro
+  app.run(`ui.catsAll = true`);
+  txt = view();
+  assert.doesNotMatch(txt, /Outros 2 categorias/);
+  assert.match(txt, /Mostrar só as 6 maiores/);
+  app.run(`ui.catsAll = false`);
+});

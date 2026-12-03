@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.0 — 03/12/2026
+
+- Novo: em "Para onde foi o dinheiro", a linha "Outros N categorias" mostra quais categorias estão dentro dela e, ao tocar, abre a lista completa. "Mostrar só as 6 maiores" volta ao resumo.
+
 ## 1.19.10 — 03/12/2026
 
 - Melhorado: a conta do "dinheiro na conta" não aparece mais duas vezes no topo. Ao lado da renda, ela agora é mostrada linha por linha (saldo, faturas que vencem no mês, contas que ainda vão cair). Embaixo do valor principal fica só o aviso de que ele está limitado pelo dinheiro na conta e quanto sobraria pelo orçamento.
