@@ -2009,7 +2009,10 @@ function markNew(){
 const INTERNAL_RAW = new Set(['Same person transfer','Credit card payment','Investments','Automatic investment','Fixed income','Mutual funds','Variable income','Margin','Pension','Blocked balances']);
 const LOAN_RAW = new Set(['Loans and financing','Financing','Real estate financing','Vehicle financing','Student loan']);
 const looksLoan = t => LOAN_RAW.has(t.catRaw) || /\b(emprestimo|credito pessoal|consignado|financiamento|cdc|antecipacao)\b/.test(t.key);
-const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00') - Date.parse(b + 'T12:00:00')) / 864e5);
+// Dia do calendário como número (guardado: as comparações de datas rodam milhares de vezes por classificação).
+const dayNums = new Map();
+const dayNum = d => { let v = dayNums.get(d); if (v === undefined) { const s = String(d || ''); v = Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5; dayNums.set(d, v); } return v; };
+const dayDiff = (a, b) => dayNum(a) - dayNum(b);
 // Saque e depósito em dinheiro (caixa eletrônico): o banco marca como "... - Cash".
 const isCash = t => { const k = t.key || normDesc(t.desc || ''); return /cash/i.test(t.catRaw || '') ||
   (t.kind === 'out' && /\bsaque\b/.test(k) && !/\bfgts\b/.test(k)) || (t.kind === 'in' && /\bdep(osito)? (din|dinheiro|em dinheiro)\b/.test(k)); };
@@ -2045,8 +2048,18 @@ function refineFood(t){
 const looksLikeBillPayment = t => t.kind === 'in' && t.cardId !== 'manual' &&
   !/\b(estorno|cashback|reembolso|devolucao|cancelamento)\b/.test(t.key) &&
   (/\b(pagamento|pagto|pgto|pag fatura)\b/.test(t.key) || ['Pix', 'Transferências'].includes(t.category));
+// A classificação de todos os lançamentos é pesada e a tela pede várias vezes por desenho: guarda o resultado
+// e só refaz quando mudam os dados do banco, os lançamentos manuais, as regras, os ajustes, as categorias ou o início do mês.
+let txMemo = null;
 function allTx(){
   if (!data) return [];
+  const key = JSON.stringify([data.tx.length, data.syncedAt, data.bills, db.manual, db.rules, db.overrides, db.cats, db.income?.monthStart, db.income?.monthName]);
+  if (txMemo && txMemo.data === data && txMemo.tx === data.tx && txMemo.db === db && txMemo.key === key) return txMemo.val;
+  const val = classifyAll();
+  txMemo = { data, tx: data.tx, db, key, val };
+  return val;
+}
+function classifyAll(){
   const raw = [...data.tx, ...db.manual];
   // Pagamentos que aparecem no cartão (crédito "Pagamento..."). A saída da conta corrente com o mesmo valor,
   // até 5 dias de diferença, é o mesmo dinheiro: não é gasto (as compras já contam no cartão).
@@ -3357,15 +3370,27 @@ function billDates(key, card){
 const billOfId = (t, card) => { if (!t.billId) return ''; const b = (data?.bills?.[card.id] || []).find(x => x.id && x.id === t.billId); return b?.due ? ymOf(b.due) : ''; };
 const txBill = (t, card) => billOfId(t, card) || t.billMonth || addM(billKeyFor(t.date, card), t.instShift || 0);
 // Faturas de um cartão montadas pelos lançamentos.
-function cardBills(card){
+// Faturas de um cartão: guardadas enquanto os lançamentos (allTx), o cartão, as marcações de pago e o dia não mudam.
+const billMemo = new Map(); let billMemoTx = null;
+function memoBill(kind, card, fn){
+  const tx = allTx();
+  if (billMemoTx !== tx) { billMemo.clear(); billMemoTx = tx; }
+  const k = kind + '|' + JSON.stringify([card, today(), db.cardPrefs?.[card.id]?.paid || null]);
+  if (!billMemo.has(k)) billMemo.set(k, fn());
+  return billMemo.get(k);
+}
+const cardBills = card => memoBill('B', card, () => cardBillsCalc(card));
+function cardBillsCalc(card){
   // "Ignorar nos totais" vale para a análise dos gastos; na fatura a compra continua, porque o banco cobra.
   const all = allTx().filter(t => t.cardId === card.id && !t.isPayment);
   const open = billKeyFor(today(), card);
-  const inBill = k => all.filter(t => txBill(t, card) === k);
+  const byBill = new Map(); for (const t of all) { const k = txBill(t, card); (byBill.get(k) || byBill.set(k, []).get(k)).push(t); }
+  const inBill = k => (byBill.get(k) || []).slice();
   const instAll = installments({ T: all });
   const projected = k => instAll.flatMap(p => p.future.includes(k) ? [{ ...p, n: p.t.instN + diffM(p.t.cm, k) }] : []);
   const net = l => sum(l.filter(t => t.kind === 'out')) - sum(l.filter(t => t.kind === 'in'));
-  const totalOf = k => net(inBill(k)) + projected(k).reduce((s, p) => s + p.value, 0);
+  const totals = new Map();
+  const totalOf = k => { if (!totals.has(k)) totals.set(k, net(byBill.get(k) || []) + projected(k).reduce((s, p) => s + p.value, 0)); return totals.get(k); };
   const official = k => (data?.bills?.[card.id] || []).find(b => ymOf(b.due) === k);
   // Saldo que passa de uma fatura para a seguinte: o que faltou pagar (pagamento parcial) entra na próxima;
   // o que foi pago a mais vira crédito. Cuidados para não inventar saldo:
@@ -3435,7 +3460,8 @@ function billPayment(card, key){
   return { total, paid: 0, date: '', how: '', list: [] };
 }
 const payState = p => p.paid >= p.total - 1 ? 'paid' : p.paid > 0 ? 'part' : 'none';
-function billNow(card){
+const billNow = card => memoBill('N', card, () => billNowCalc(card));
+function billNowCalc(card){
   // 1º: fatura que o banco já fechou e ainda vai vencer (valor oficial)
   const offNext = (data?.bills?.[card.id] || []).filter(b => b.due && daysUntil(b.due) >= 0).sort((a, b) => a.due.localeCompare(b.due))[0];
   if (offNext) {
