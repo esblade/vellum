@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.2 — 03/12/2026
+
+- Corrigido: a renda e o dia a dia mudavam depois de atualizar com o banco (ex.: R$ 3.000 a mais no dia a dia e R$ 500 a menos na renda). A regra de "ida e volta" (dinheiro que sai e volta com o mesmo valor em poucos dias) juntava a primeira entrada que achava, e essa ordem muda entre os dados salvos e os que chegam do banco. Agora ela escolhe sempre o melhor par (valor mais próximo, depois a data mais próxima), e o resultado é o mesmo em qualquer ordem. A função do servidor segue a mesma regra.
+
 ## 1.20.1 — 03/12/2026
 
 - Melhorado: quando o dinheiro na conta limita o quanto ainda dá para gastar, o topo fica em três blocos lado a lado: o valor, a conta pela renda e a conta pelo saldo. Cada fatura que vence no mês aparece no bloco do saldo, com o botão "já paguei". O topo ficou bem mais baixo.

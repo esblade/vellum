@@ -845,3 +845,22 @@ test('"Outros N categorias" abre a lista completa do dia a dia', () => {
   assert.match(txt, /Mostrar só as 6 maiores/);
   app.run(`ui.catsAll = false`);
 });
+
+test('ida e volta: o par escolhido não depende da ordem dos lançamentos (melhor valor, depois data mais próxima)', () => {
+  const bank = { banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 0 }] };
+  const list = [
+    { id: 'o1', cardId: 'b1', acct: 'bank', date: shift(-10), desc: 'PIX ENVIADO FULANO DE TAL', category: 'Transferências', amount: 500, kind: 'out' },
+    { id: 'i1', cardId: 'b1', acct: 'bank', date: shift(-14), desc: 'PIX RECEBIDO', category: 'Transferências', amount: 500.02, kind: 'in' },
+    { id: 'i2', cardId: 'b1', acct: 'bank', date: shift(-9), desc: 'TRANSFERENCIA RECEBIDA', category: 'Transferências', amount: 500, kind: 'in' },
+    { id: 'i3', cardId: 'b1', acct: 'bank', date: shift(-3), desc: 'DEP DIN ATM', category: 'Transferências', amount: 500, kind: 'in' }
+  ];
+  const run = tx => { setData(tx, bank); return Object.fromEntries(['o1', 'i1', 'i2', 'i3'].map(id => [id, cls(id)[0].category])); };
+  const a = run(list), b = run([...list].reverse()), c = run([list[2], list[0], list[3], list[1]]);
+  assert.deepEqual(b, a);
+  assert.deepEqual(c, a);
+  // a saída de 500 volta com a entrada de 500 exatos mais próxima na data (i2); as outras continuam entradas
+  assert.equal(a.o1, 'Movimentação entre contas');
+  assert.equal(a.i2, 'Movimentação entre contas');
+  assert.notEqual(a.i1, 'Movimentação entre contas');
+  assert.notEqual(a.i3, 'Movimentação entre contas');
+});
