@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.8 — 04/12/2026
+
+- Corrigido: em Relatórios, o comparativo do mês em andamento dizia "Novembro até dia 25", que parecia o dia 25 do calendário. Era o 25º dia do mês financeiro. Agora mostra a data de verdade (ex.: "Novembro até 3 de nov"), e a explicação embaixo do título traz o trecho comparado (ex.: 10 de out a 3 de nov).
+
 ## 1.20.7 — 03/12/2026
 
 - Melhorado: quando passou da renda ou falta dinheiro na conta, o valor do topo fica vermelho de verdade (antes era um rosa claro), e o título também fica avermelhado.

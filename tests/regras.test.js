@@ -937,3 +937,15 @@ test('topo negativo: "Passou da renda" ou "Falta na conta", com o valor sem sina
   t = hero();
   assert.match(t, /Falta na conta em \S+\s+R\$\s?500,00/);
 });
+
+test('Relatórios: comparativo do mês em andamento mostra a data do calendário do mês anterior, não "dia N"', () => {
+  const d = shift(0);
+  setData([{ id: 'm', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 100, kind: 'out' },
+           { id: 'p', cardId: 'c1', date: shift(-31), desc: 'Mercado', category: 'Mercado', amount: 80, kind: 'out' }]);
+  app.run(`db.income = { auto: true, months: {}, monthStart: 10 }; ui.month = curYM(); ui.card = 'all'`);
+  const html = app.run(`viewRelatorios(context())`);
+  const expected = app.run(`(() => { const P = monthPace(context(), curYM()); const [y, m, dd] = finStart(addM(curYM(), -1)).split('-').map(Number); return shortDate(iso(new Date(y, m - 1, dd + P.day - 1))); })()`);
+  assert.doesNotMatch(html, /até dia \d/);
+  assert.ok(html.includes('até ' + expected), 'esperava "até ' + expected + '"');
+  app.run(`db.income = { auto: true, months: {} }`);
+});
