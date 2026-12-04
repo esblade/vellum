@@ -4,7 +4,7 @@ Para lançar uma versão nova, escreva um item no topo desta lista: o número qu
 
 ## 1.20.8 — 04/12/2026
 
-- Corrigido: em Relatórios, o comparativo do mês em andamento dizia "Novembro até dia 25", que parecia o dia 25 do calendário. Era o 25º dia do mês financeiro. Agora mostra a data de verdade (ex.: "Novembro até 3 de nov"), e a explicação embaixo do título traz o trecho comparado (ex.: 10 de out a 3 de nov).
+- Mudou: em Relatórios, o comparativo do mês em andamento usa o mês anterior inteiro, do início ao fim do mês financeiro (ex.: Novembro de 10/10 a 9/11), contra o que o mês atual já gastou. Antes comparava só os mesmos dias, e o título dizia "Novembro até dia 25", que parecia o dia 25 do calendário. O total e o quadro por cartão seguem a mesma regra.
 
 ## 1.20.7 — 03/12/2026
 

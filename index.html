@@ -3228,7 +3228,7 @@ function viewRelatorios(c){
   const full = months.filter(m => m !== curYM()), avg = full.length ? full.reduce((s, m) => s + sum(spendIn(c, m)), 0) / full.length : 0;
   const showInc = ui.card === 'all' && months.some(m => incomeFor(m).set);
   const prevList = partial ? spendIn(c, prev).filter(t => P.dayOf(t) <= P.day) : spendIn(c, prev);
-  const a = byAna(prevList), b = byAna(P.cur);
+  const prevAll = spendIn(c, prev), a = byAna(prevAll), b = byAna(P.cur);
   const prevName = mName(prev);
 
   let h = `<div class="print-head">Vellum · Relatório de ${esc(mName(ym))} de ${ym.slice(0, 4)} · gerado em ${fullDate(today())}</div>
@@ -3271,24 +3271,24 @@ function viewRelatorios(c){
 
   // Comparativo: categorias de maior valor no mês primeiro (empate: maior no mês anterior); o resto fica recolhido
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (b[y] || 0) - (b[x] || 0) || (a[y] || 0) - (a[x] || 0));
-  const ta = sum(prevList), tb = P.total;
+  const ta = sum(prevAll), tb = P.total;
   const row = (name, x, y, color, cat) => { const d = y - x; const p = x ? d / x * 100 : null;
     return `<tr><td><div class="nm">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${cat ? `<button class="plain-link" type="button" data-gocat="${esc(goCat(name))}">${esc(name)}</button>${subsTxt(P.cur, name) ? `<small class="subs-t">${subsTxt(P.cur, name)}</small>` : ''}` : esc(name)}</div></td><td class="r">${money(x)}</td><td class="r">${money(y)}</td>
       <td class="r"><span class="delta ${d > 0.5 ? 'bad' : d < -0.5 ? 'good' : ''}">${d > 0 ? '+' : d < 0 ? '−' : ''}${money(Math.abs(d))}</span></td><td class="r">${p == null ? '<span class="muted">novo</span>' : `<span class="delta ${p > 0.5 ? 'bad' : p < -0.5 ? 'good' : ''}">${pctTxt(p)}</span>`}</td></tr>`; };
-  // Mesmo trecho do mês anterior, em datas do calendário (o mês financeiro pode começar no meio do mês)
-  const prevUpto = (() => { const [y, m, d] = finStart(prev).split('-').map(Number); return iso(new Date(y, m - 1, d + P.day - 1)); })();
-  const head = `<thead><tr><th>${grouped() ? 'Grupo' : 'Categoria'}</th><th class="r">${esc(cap(prevName))}${partial ? ` até ${shortDate(prevUpto)}` : ''}</th><th class="r">${esc(cap(mName(ym)))}${partial ? ' até agora' : ''}</th><th class="r">Diferença</th><th class="r">%</th></tr></thead>`;
+  // Mês anterior inteiro, em datas do calendário (o mês financeiro pode começar no meio do mês)
+  const prevRange = `${shortDate(finStart(prev))} a ${shortDate(finEnd(prev))}`;
+  const head = `<thead><tr><th>${grouped() ? 'Grupo' : 'Categoria'}</th><th class="r">${esc(cap(prevName))}${partial ? ' (mês inteiro)' : ''}</th><th class="r">${esc(cap(mName(ym)))}${partial ? ' até agora' : ''}</th><th class="r">Diferença</th><th class="r">%</th></tr></thead>`;
   const topK = keys.slice(0, 6), restK = keys.slice(6);
   h += panel('Comparativo com o mês anterior', keys.length ? `<div class="tbl-wrap"><table class="tbl">${head}<tbody>${topK.map(k => row(k, a[k] || 0, b[k] || 0, catColor(k), true)).join('')}</tbody>
     ${restK.length ? `<tbody class="more" ${ui.cmpAll ? '' : 'hidden'}>${restK.map(k => row(k, a[k] || 0, b[k] || 0, catColor(k), true)).join('')}</tbody>` : ''}
     <tfoot>${row('Total', ta, tb)}</tfoot></table></div>
     ${restK.length ? `<button class="link" type="button" data-action="cmpall" style="margin-top:8px">${ui.cmpAll ? 'Mostrar só as maiores' : `Ver ${grouped() ? 'os outros' : 'as outras'} ${restK.length} ${grouped() ? 'grupos' : 'categorias'}`}</button>` : ''}` : '<p class="empty">Sem gastos nestes dois meses.</p>',
-    { sub: partial ? `O mês ainda não acabou: compara com os mesmos ${P.day} dias de ${prevName} (${shortDate(finStart(prev))} a ${shortDate(prevUpto)}). Ordenado pelo valor deste mês.` : `${cap(mName(ym))} contra ${prevName}, ordenado pelo valor deste mês`, action: groupToggle() });
+    { sub: partial ? `${cap(prevName)} inteiro (${prevRange}) contra o que ${mName(ym)} já gastou. O mês ainda não acabou, então a diferença ainda vai mudar. Ordenado pelo valor deste mês.` : `${cap(mName(ym))} contra ${prevName}, ordenado pelo valor deste mês`, action: groupToggle() });
 
   // Onde o dinheiro foi (dia a dia), dias da semana, por cartão e histórico de faturas
   const parts = []; let cardPanel = '';
   if (c.accounts.length > 1 && ui.card === 'all') {
-    const rows = [...c.accounts, ...(db.manual.length ? [c.cardById.manual] : [])].map(card => row(card.name, sum(prevList.filter(t => t.cardId === card.id)), sum(P.cur.filter(t => t.cardId === card.id)), card.color)).join('');
+    const rows = [...c.accounts, ...(db.manual.length ? [c.cardById.manual] : [])].map(card => row(card.name, sum(prevAll.filter(t => t.cardId === card.id)), sum(P.cur.filter(t => t.cardId === card.id)), card.color)).join('');
     cardPanel = panel(c.banks.length ? 'Por cartão e conta' : 'Por cartão', `<div class="tbl-wrap"><table class="tbl">${head.replace(grouped() ? 'Grupo' : 'Categoria', 'Cartão')}<tbody>${rows}</tbody></table></div>`);
   }
   const daySpend = S.variable.filter(t => !t.refund);
