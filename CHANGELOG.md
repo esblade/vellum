@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.8 — 04/12/2026
+
+- Mudou: em Relatórios, o comparativo do mês em andamento usa o mês anterior inteiro, do início ao fim do mês financeiro (ex.: Novembro de 10/10 a 9/11), contra o que o mês atual já gastou. Antes comparava só os mesmos dias, e o título dizia "Novembro até dia 25", que parecia o dia 25 do calendário. O total e o quadro por cartão seguem a mesma regra.
+
 ## 1.20.7 — 03/12/2026
 
 - Melhorado: quando passou da renda ou falta dinheiro na conta, o valor do topo fica vermelho de verdade (antes era um rosa claro), e o título também fica avermelhado.

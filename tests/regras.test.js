@@ -937,3 +937,21 @@ test('topo negativo: "Passou da renda" ou "Falta na conta", com o valor sem sina
   t = hero();
   assert.match(t, /Falta na conta em \S+\s+R\$\s?500,00/);
 });
+
+test('Relatórios: comparativo do mês em andamento usa o mês anterior inteiro', () => {
+  const d = shift(0);
+  app.run(`db.income = { auto: true, months: {}, monthStart: 10 }`);
+  const prevStart = app.run(`finStart(addM(curYM(), -1))`), prevEnd = app.run(`finEnd(addM(curYM(), -1))`);
+  setData([{ id: 'm', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 100, kind: 'out' },
+           { id: 'p1', cardId: 'c1', date: prevStart, desc: 'Mercado', category: 'Mercado', amount: 80, kind: 'out' },
+           { id: 'p2', cardId: 'c1', date: prevEnd, desc: 'Mercado', category: 'Mercado', amount: 20, kind: 'out' }]);
+  app.run(`db.income = { auto: true, months: {}, monthStart: 10 }; ui.month = curYM(); ui.card = 'all'; prefs.groupCats = false`);
+  const html = app.run(`viewRelatorios(context())`);
+  assert.match(html, /\(mês inteiro\)/);
+  const range = app.run(`shortDate(finStart(addM(curYM(), -1))) + ' a ' + shortDate(finEnd(addM(curYM(), -1)))`);
+  assert.ok(html.includes(range), 'esperava ' + range);
+  // o último dia do mês anterior (ex.: 9/11) também entra: 80 + 20 = 100
+  const txt = html.replace(/<[^>]+>/g, ' ');
+  assert.match(txt, /Mercado\s+R\$\s?100,00\s+R\$\s?100,00/);
+  app.run(`db.income = { auto: true, months: {} }`);
+});
