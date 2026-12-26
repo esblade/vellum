@@ -643,9 +643,24 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-pace.ok{color:#C9F27B}
 .hf-pace.bad{color:#FF9AA8}
 .hf-first{font-weight:600;color:#fff}
+.hf-r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:baseline;font-size:.84rem;color:rgba(255,255,255,.8);padding:4px 0}
+.hf-r small{display:block;font-size:.72rem;color:rgba(255,255,255,.5)}
+.hf-r b{font-weight:700;white-space:nowrap;color:#fff}
+.hf-r b.hf-minus{color:#FFB3C0}
+.hf-r b.hf-plus{color:#C9F27B}
+.hf-r.hf-total{border-top:1px solid rgba(255,255,255,.18);margin-top:4px;padding-top:8px;font-weight:700;color:#fff}
+.hf-r.hf-total b{font-size:1rem}
+.hf-bills{border-top:1px solid rgba(255,255,255,.12);margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:2px}
+.hf-bills-t{font-size:.74rem;font-weight:600;color:rgba(255,255,255,.75);margin-bottom:2px}
+.hf-bills-t span{font-weight:400;color:rgba(255,255,255,.45);margin-left:6px}
+.hf-bill{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:.78rem;color:rgba(255,255,255,.85);padding:3px 0;cursor:pointer}
+.hf-bill input{width:14px;height:14px;margin:0;accent-color:#C9F27B;cursor:pointer}
+.hf-bill small{display:block;color:rgba(255,255,255,.45);font-size:.7rem}
+.hf-bill b{font-weight:600}
+.hf-bill.paid span,.hf-bill.paid b{opacity:.5}
+.hf-bill.paid b{text-decoration:line-through}
+.hf-pct{color:rgba(255,255,255,.5)}
 .hero.cash .hf-cashbox{justify-content:flex-start;align-self:start}
-.hf-paidline{display:flex;flex-direction:column;gap:4px;align-items:flex-start;font-size:.72rem;color:rgba(255,255,255,.55);border-top:1px solid rgba(255,255,255,.1);margin-top:8px;padding-top:8px}
-.hf-paidline>div{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 .hf-chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:rgba(255,255,255,.75);opacity:1}
 .hf-chk input{width:13px;height:13px;margin:0;accent-color:#C9F27B;cursor:pointer}
 @media (max-width:860px){ .hero.cash{grid-template-columns:minmax(0,1fr)} .hf-pace{margin-left:0} }
@@ -2904,7 +2919,8 @@ function cashBridge(c, S, I, R){
 function heroCash(P, S, I, R, stale, c){
   const ym = ui.month, endTxt = shortDate(R.end), v = R.cash, neg = v < 0;
   const daysLeft = Math.max(1, finDays(ym) - P.day + 1);
-  const calc = (op, name, val, sub = '', cls = '') => `<div class="hf-c${cls ? ' ' + cls : ''}"><span>${op}</span><span>${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num">${val}</b></div>`;
+  // Linha da conta: nome à esquerda, valor com sinal à direita (− em vermelho claro, + em verde).
+  const line = (name, x, sub = '', cls = '') => `<div class="hf-r${cls ? ' ' + cls : ''}"><span>${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num ${cls.includes('hf-first') ? '' : x < 0 ? 'hf-minus' : 'hf-plus'}">${cls.includes('hf-first') ? '' : x < 0 ? '−' : '+'}${money(Math.abs(x))}</b></div>`;
   const when = stale ? new Date(data.syncedAt).toLocaleString('pt-BR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }).replace('.', '') : '';
   // Linha do mês: quanto já foi gasto da renda e para onde o ritmo leva
   const spent = S.fixedTotal + S.varTotal, endLeft = I.total - P.projection;
@@ -2923,23 +2939,25 @@ function heroCash(P, S, I, R, stale, c){
     </div>
     <div class="hero-inc hf-cashbox${stale ? ' hf-old' : ''}">
       <div class="hf-calc">
-        ${calc('', `Renda de ${esc(mName(ym))}`, money(I.total), I.expected > 0 ? `com ${money0(I.expected)} a receber` : '', 'hf-first')}
-        ${calc('−', `Gastos de ${esc(mName(ym))}`, money(spent))}
-        ${S.pendingTotal ? calc('−', 'Contas fixas que ainda vão cair', money(S.pendingTotal), plural(S.pending.length, 'conta', 'contas')) : ''}
+        ${line(`Renda de ${esc(mName(ym))}`, I.total, I.expected > 0 ? `com ${money0(I.expected)} a receber` : '', 'hf-first')}
+        ${line(`Gastos de ${esc(mName(ym))}`, -spent)}
+        ${S.pendingTotal ? line('Contas fixas que ainda vão cair', -S.pendingTotal, plural(S.pending.length, 'conta', 'contas')) : ''}
         ${Math.abs(Bg.extra) >= 1 ? (Bg.extra > 0
-          ? calc('−', `Compras de ${esc(mName(Bg.prev))} nas faturas de agora`, money(Bg.extra), `gastas no mês passado, pagas até ${esc(endTxt)}`)
-          : calc('+', `Compras de ${esc(mName(ym))} que vencem depois`, money(-Bg.extra), `só saem da conta depois de ${esc(endTxt)}`)) : ''}
+          ? line(`Compras de ${esc(mName(Bg.prev))} nas faturas de agora`, -Bg.extra, `gastas no mês passado, pagas até ${esc(endTxt)}`)
+          : line(`Compras de ${esc(mName(ym))} que vencem depois`, -Bg.extra, `só saem da conta depois de ${esc(endTxt)}`)) : ''}
         ${Math.abs(Bg.startBal) >= 1 ? (Bg.startBal < 0
-          ? calc('−', 'O mês começou com a conta negativa', money(-Bg.startBal), `saldo em ${shortDate(Bg.st)}`)
-          : calc('+', 'Saldo que já havia no começo do mês', money(Bg.startBal), `em ${shortDate(Bg.st)}`)) : ''}
-        ${Math.abs(Bg.other) >= 1 ? calc(Bg.other < 0 ? '−' : '+', 'Outros', money(Math.abs(Bg.other)), 'transferências entre contas, estornos') : ''}
-        <div class="hf-c hf-total"><span>=</span><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
+          ? line('O mês começou com a conta negativa', Bg.startBal, `saldo em ${shortDate(Bg.st)}`)
+          : line('Saldo que já havia no começo do mês', Bg.startBal, `em ${shortDate(Bg.st)}`)) : ''}
+        ${Math.abs(Bg.other) >= 1 ? line('Outros', Bg.other, 'transferências entre contas, estornos') : ''}
+        <div class="hf-r hf-total"><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
       </div>
-      ${R.items.length ? `<div class="hf-paidline">${R.items.some(x => !x.paid) ? `<div><span>Faturas a pagar até ${esc(endTxt)}:</span>${R.items.filter(x => !x.paid).map(x => `<label class="hf-chk" title="Marcar como paga"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}">${esc(x.card.name)} ${money0(x.amount)}</label>`).join('')}</div>` : ''}
-        ${R.items.some(x => x.paid) ? `<div><span>Já pagas:</span>${R.items.filter(x => x.paid).map(x => `<label class="hf-chk"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" checked title="Desmarcar">${esc(x.card.name)}</label>`).join('')}</div>` : ''}</div>` : ''}
+      ${R.items.length ? `<div class="hf-bills"><div class="hf-bills-t">Faturas até ${esc(endTxt)} <span>marque as que já pagou</span></div>
+        ${R.items.map(x => `<label class="hf-bill${x.paid ? ' paid' : ''}"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}"${x.paid ? ' checked' : ''}>
+          <span>${esc(x.card.name)}<small>${x.paid ? 'paga' : 'vence ' + shortDate(x.due)}</small></span><b class="num">${money(x.amount)}</b></label>`).join('')}
+      </div>` : ''}
     </div>
     <div class="hf-month${stale ? ' hf-old' : ''}">
-      <div class="hero-row"><span>${esc(mName(ym))[0].toUpperCase() + esc(mName(ym)).slice(1)}: <b class="num">${Math.round(spent / (I.total || 1) * 100)}%</b> da renda já gasto</span>
+      <div class="hero-row"><span>Já gastou <b class="num">${money0(spent)}</b> de <b class="num">${money0(I.total)}</b> da renda de ${esc(mName(ym))} <span class="hf-pct">(${Math.round(spent / (I.total || 1) * 100)}%)</span></span>
         <button class="hero-link" type="button" data-action="income">${ic('edit')}Editar renda</button></div>
       <div class="hf-bar" role="img" aria-label="${Math.round(spent / (I.total || 1) * 100)}% da renda gasto"><span style="width:${w(S.fixedTotal)}%;background:rgba(255,255,255,.5)"></span><span style="width:${w(S.varTotal)}%;background:#B7A8FF"></span><span style="width:${w(S.pendingTotal)}%;background:rgba(255,255,255,.22)"></span></div>
       <div class="hf-legend">${S.fixedTotal ? `<span><i style="background:rgba(255,255,255,.5)"></i>Contas fixas e parcelas ${money0(S.fixedTotal)}</span>` : ""}<span><i style="background:#B7A8FF"></i>Dia a dia ${money0(S.varTotal)}</span>${S.pendingTotal ? `<span><i style="background:rgba(255,255,255,.22)"></i>Fixas a cair ${money0(S.pendingTotal)}</span>` : ''}
