@@ -2,6 +2,12 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.4 — 26/12/2026
+
+- Visão geral: na conta do painel, o sinal fica junto do valor, à direita (−R$ 500,00 em vermelho claro, +R$ 20,00 em verde), em vez de antes do nome.
+- As faturas do período viraram uma lista: uma linha por fatura, com a caixinha para marcar como paga, o vencimento e o valor. As pagas ficam riscadas na mesma lista.
+- A linha do mês mostra os valores: "Já gastou R$ X de R$ Y da renda de dezembro (Z%)".
+
 ## 1.21.3 — 26/12/2026
 
 - Visão geral: uma conta só, que parte da renda do mês e chega no que sobra ou falta na conta: renda, menos os gastos do mês, menos as contas fixas que ainda vão cair, menos as compras do mês anterior que estão nas faturas de agora, menos (ou mais) o saldo com que o mês começou, e outros. Saiu a frase de explicação.
