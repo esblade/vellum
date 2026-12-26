@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.1 — 26/12/2026
+
+- Visão geral: quando falta (ou sobra menos) na conta do que sobra da renda do mês, o painel explica por quê, numa conta curta que fecha no número de cima: sobra da renda, menos o quanto as faturas do período passam do que você gastou no cartão no mês (são compras do mês anterior pagas agora), menos ou mais o saldo com que o mês começou, e outras diferenças. Aberta quando o painel diz que falta e a renda ainda tem sobra; fechada (só a pergunta) nos outros casos.
+
 ## 1.21.0 — 26/12/2026
 
 - Visão geral: o painel do topo ficou com uma resposta só. No mês atual, com saldo das contas conectado, ele mostra quanto sobra ou falta na conta até o fim do mês, e logo ao lado a conta que leva a esse número: saldo, renda a receber, cada fatura que vence no período e as contas fixas que ainda vão cair.
