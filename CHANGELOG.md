@@ -11,6 +11,7 @@ Para lançar uma versão nova, escreva um item no topo desta lista: o número qu
 - Corrigido: o pagamento feito no dia do fechamento contava para a fatura errada. Pagar a fatura de dezembro no dia em que ela fechou fazia o app achar que ela ficou quase toda em aberto e somar o valor dela de novo na de janeiro. Agora ele quita a fatura que fechou, e o que você pagou depois (adiantado) abate a próxima, mesmo com a anterior marcada como paga.
 - Corrigido: quando o banco lança a parcela seguinte com centavos diferentes (ex.: 45,51 numa, 45,48 na outra), o app achava que eram compras diferentes e previa a parcela de novo, contando duas vezes.
 - Corrigido: compra parcelada estornada. O cartão devolve a parcela já cobrada ("Estorno de compra") e cancela as seguintes, mas elas continuavam aparecendo e sendo somadas na fatura aberta e nas próximas. Agora saem da fatura e dos gastos.
+- Corrigido: faturas já fechadas recebiam parcelas "previstas" por cima das que o banco lançou e ficavam acima do valor oficial. Agora a previsão só entra nas faturas que ainda não fecharam.
 - Testes: rodam com um relógio fixo, para não dependerem do dia em que são executados.
 
 ## 1.20.8 — 04/12/2026
