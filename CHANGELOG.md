@@ -2,6 +2,12 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.0 — 26/12/2026
+
+- Visão geral: o painel do topo ficou com uma resposta só. No mês atual, com saldo das contas conectado, ele mostra quanto sobra ou falta na conta até o fim do mês, e logo ao lado a conta que leva a esse número: saldo, renda a receber, cada fatura que vence no período e as contas fixas que ainda vão cair.
+- O orçamento virou uma linha embaixo: quanto já foi gasto da renda do mês (contas fixas e parcelas, dia a dia), a barra e para onde o ritmo atual leva. Saíram os números repetidos e a comparação "vale o menor dos dois".
+- Faturas no painel: o botão "já paguei" virou uma caixinha "marcar como paga". A fatura marcada continua na lista, riscada e fora da conta, e dá para desmarcar ali mesmo.
+
 ## 1.20.10 — 26/12/2026
 
 - Corrigido: parcela prevista com 1 centavo a mais. Os bancos põem o arredondamento na 1ª parcela (ex.: 100,96 e depois 100,95), e o app repetia o valor da 1ª nas seguintes. Agora ele guarda o valor total da compra, que a Pluggy informa, e calcula as próximas parcelas a partir dele.
