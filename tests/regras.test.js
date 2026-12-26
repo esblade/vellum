@@ -7,6 +7,12 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
+// Relógio fixo: os testes não podem depender do dia em que rodam (perto do fim do mês, faturas e meses mudam).
+// Para testar outro dia: VELLUM_TEST_DATE=2026-12-28 node --test tests/
+const RealDate = Date;
+const NOW = (() => { const s = process.env.VELLUM_TEST_DATE || '2026-12-03'; const [y, m, d] = s.split('-').map(Number); return new RealDate(y, m - 1, d, 12).getTime(); })();
+globalThis.Date = class extends RealDate { constructor(...a){ if (a.length) super(...a); else super(NOW); } static now(){ return NOW; } };
+
 function loadApp(){
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const code = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
@@ -805,13 +811,20 @@ test('nome do período: pelo mês em que termina (10/11 a 9/12 = dezembro)', () 
   app.run(`db.income = { months: {} }`);
 });
 
-test('Faturas abre na fatura do mês do calendário, mesmo com o mês financeiro começando no dia 10', () => {
+test('Faturas abre na primeira fatura que ainda vai vencer (mês do vencimento, não o mês financeiro)', () => {
+  const open = () => { app.run(`ui.billCard = ''; ui.billKey = ''; viewFaturas(context())`); return app.run('ui.billKey'); };
+  // a fatura deste mês ainda não venceu: abre nela, mesmo com o mês financeiro bem deslocado
   const due = shift(2);
   setCard({ close: shift(-2), due }, [{ id: 'a', cardId: 'c1', date: shift(-10), desc: 'Compra', category: 'Compras', amount: 400, kind: 'out' }]);
-  app.run(`db.income = { monthStart: 28, months: {} }; ui.billCard = ''; ui.billKey = ''`);   // mês financeiro bem deslocado
-  app.run(`viewFaturas(context())`);
-  const key = app.run('ui.billKey'), cal = app.run('ymOf(today())'), open = app.run('billKeyFor(today(), context().cards[0])');
-  assert.equal(key, cal <= open ? cal : open);
+  app.run(`db.income = { monthStart: 28, months: {} }`);
+  assert.equal(open(), due.slice(0, 7));
+  // a fatura deste mês já venceu (ex.: hoje 26/12, venceu em 9/12): abre na próxima, a que vai vencer
+  const pastDue = shift(-5);
+  setCard({ close: shift(-12), due: pastDue }, [{ id: 'a', cardId: 'c1', date: shift(-20), desc: 'Compra', category: 'Compras', amount: 400, kind: 'out' }]);
+  app.run(`db.income = { monthStart: 10, months: {} }`);
+  const k = open();
+  assert.ok(k > pastDue.slice(0, 7), 'abriu em ' + k);
+  assert.ok(app.run(`billDates(${JSON.stringify(k)}, context().cards[0]).due >= today()`));
   app.run(`db.income = { months: {} }`);
 });
 
@@ -954,4 +967,77 @@ test('Relatórios: comparativo do mês em andamento usa o mês anterior inteiro'
   const txt = html.replace(/<[^>]+>/g, ' ');
   assert.match(txt, /Mercado\s+R\$\s?100,00\s+R\$\s?100,00/);
   app.run(`db.income = { auto: true, months: {} }`);
+});
+
+test('parcela não conta duas vezes quando o mês financeiro começa no dia 10 (fatura vence dia 9)', () => {
+  // hoje (relógio dos testes) é 3/12/2026; fatura aberta fecha 2/1 e vence 9/1 (mês financeiro de dezembro)
+  const tx = [{ id: 'p2', cardId: 'c1', date: '2026-11-20', desc: 'Loja Exemplo', category: 'Compras', amount: 100, kind: 'out', instN: 2, instT: 5, billId: 'b-jan' }];
+  setCard({ close: '2027-01-02', due: '2027-01-09' }, tx);
+  app.set('data', { ...plain(app.run('data')), bills: { c1: [{ id: 'b-jan', due: '2027-01-09', total: 0 }] } });
+  app.run(`db.income = { monthStart: 10, months: {} }`);
+  const r = plain(app.run(`(() => { const card = context().cards[0], B = cardBills(card); return { jan: B.totalOf('2027-01'), fev: B.totalOf('2027-02'), abr: B.totalOf('2027-04'), mai: B.totalOf('2027-05') }; })()`));
+  assert.equal(r.jan, 100);   // só a parcela 2, sem a 3 projetada por cima
+  assert.equal(r.fev, 100);   // parcela 3
+  assert.equal(r.abr, 100);   // parcela 5 (última)
+  assert.equal(r.mai, 0);
+  // Parcelas e assinaturas: janeiro (fatura aberta, ainda não paga) também conta
+  const by = plain(app.run(`commitments(context()).by`));
+  assert.equal(by['2027-01'].inst, 100);
+  assert.equal(by['2027-02'].inst, 100);
+  app.run(`db.income = { months: {} }`);
+});
+
+test('saldo da fatura anterior: não entra se você marcou como paga, nem passa do limite em uso que o banco informa', () => {
+  const setup = (limit, available) => {
+    setCard({ close: shift(10), due: shift(17), limit, available }, []);
+    const prevDue = app.run(`billDates(addM(billKeyFor(today(), context().cards[0]), -1), context().cards[0]).due`);
+    setCard({ close: shift(10), due: shift(17), limit, available }, [
+      { id: 'pg', cardId: 'c1', date: shift(-5), desc: 'Pagamento recebido', category: 'Pagamento de fatura', amount: 150, kind: 'in', isPayment: true },
+      { id: 'c', cardId: 'c1', date: shift(-2), desc: 'Compra', category: 'Compras', amount: 3599, kind: 'out' }
+    ], [{ id: 'prev', due: prevDue, total: 4061.52 }]);
+  };
+  const open = () => plain(app.run(`(() => { const card = context().cards[0], B = cardBills(card); return { carry: B.carryInto(B.open), bal: B.balanceOf(B.open) }; })()`));
+  // sem o dado do banco, o resto (3.911,52) passa para a fatura atual
+  setup(null, null);
+  assert.equal(Math.round(open().carry * 100) / 100, 3911.52);
+  // o banco diz que estão em uso 3.599 (só a fatura atual): não sobrou nada da anterior
+  setup(10000, 6401);
+  assert.equal(open().carry, 0);
+  assert.equal(open().bal, 3599);
+  // em uso 4.000: no máximo 401 podem ter ficado da anterior
+  setup(10000, 6000);
+  assert.equal(Math.round(open().carry), 401);
+  // marcada como paga: nada passa, qualquer que seja o dado do banco
+  setup(null, null);
+  app.run(`db.cardPrefs = { c1: { paid: [addM(billKeyFor(today(), context().cards[0]), -1)] } }`);
+  assert.equal(open().carry, 0);
+});
+
+test('pagamento no dia do fechamento paga a fatura que fechou; pagamentos depois abatem a próxima', () => {
+  setCard({ close: shift(10), due: shift(17), limit: null, available: null }, []);
+  const card = () => 'context().cards[0]';
+  const prevKey = app.run(`addM(billKeyFor(today(), ${card()}), -1)`);
+  const pd = plain(app.run(`billDates(${JSON.stringify(prevKey)}, ${card()})`));
+  setCard({ close: shift(10), due: shift(17), limit: null, available: null }, [
+    { id: 'full', cardId: 'c1', date: pd.close, desc: 'Pagamento recebido', category: 'Pagamento de fatura', amount: 4061.52, kind: 'in', isPayment: true },
+    { id: 'adv', cardId: 'c1', date: shift(-3), desc: 'Pagamento recebido', category: 'Pagamento de fatura', amount: 150, kind: 'in', isPayment: true },
+    { id: 'c', cardId: 'c1', date: shift(-2), desc: 'Compra', category: 'Compras', amount: 3843.65, kind: 'out' }
+  ], [{ id: 'prev', due: pd.due, total: 4061.52 }]);
+  const r = plain(app.run(`(() => { const B = cardBills(${card()}); return { carry: B.carryInto(B.open), bal: B.balanceOf(B.open) }; })()`));
+  assert.equal(Math.round(r.carry * 100) / 100, -150);   // pagou a anterior inteira no dia do fechamento + 150 adiantados
+  assert.equal(Math.round(r.bal * 100) / 100, 3693.65);
+});
+
+test('fatura anterior marcada como paga: não sobra dívida dela, mas o pagamento adiantado abate a atual', () => {
+  setCard({ close: shift(10), due: shift(17), limit: null, available: null }, []);
+  const prevKey = app.run(`addM(billKeyFor(today(), context().cards[0]), -1)`);
+  const pd = plain(app.run(`billDates(${JSON.stringify(prevKey)}, context().cards[0])`));
+  setCard({ close: shift(10), due: shift(17), limit: null, available: null }, [
+    { id: 'full', cardId: 'c1', date: pd.close, desc: 'Pagamento recebido', category: 'Pagamento de fatura', amount: 4061.52, kind: 'in', isPayment: true },
+    { id: 'adv', cardId: 'c1', date: shift(-3), desc: 'Pagamento recebido', category: 'Pagamento de fatura', amount: 150, kind: 'in', isPayment: true },
+    { id: 'c', cardId: 'c1', date: shift(-2), desc: 'Compra', category: 'Compras', amount: 3843.65, kind: 'out' }
+  ], [{ id: 'prev', due: pd.due, total: 4061.52 }]);
+  app.run(`db.cardPrefs = { c1: { paid: [${JSON.stringify(prevKey)}] } }`);
+  const bal = app.run(`(() => { const B = cardBills(context().cards[0]); return B.balanceOf(B.open); })()`);
+  assert.equal(Math.round(bal * 100) / 100, 3693.65);
 });
