@@ -2,6 +2,11 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.10 — 26/12/2026
+
+- Corrigido: parcela prevista com 1 centavo a mais. Os bancos põem o arredondamento na 1ª parcela (ex.: 100,96 e depois 100,95), e o app repetia o valor da 1ª nas seguintes. Agora ele guarda o valor total da compra, que a Pluggy informa, e calcula as próximas parcelas a partir dele.
+- Na primeira atualização depois desta versão, as parcelas ainda em andamento são buscadas de novo no banco, uma vez só, para trazer o valor total das compras antigas.
+
 ## 1.20.9 — 26/12/2026
 
 - Corrigido: com o mês financeiro começando depois do dia 1, as parcelas futuras eram projetadas a partir do mês financeiro da parcela, e não do mês da fatura. Com a fatura vencendo no dia 9 e o mês começando no dia 10, a parcela seguinte caía na mesma fatura e contava duas vezes (a fatura aberta ficava maior que a do banco).

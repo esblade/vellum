@@ -1921,6 +1921,8 @@ function normTx(x, cardId, acct = 'card'){
     pending: x.status === 'PENDING',
     instN: inst ? m.installmentNumber || 0 : 0,
     instT: inst ? m.totalInstallments : 0,
+    // Valor da compra inteira: o banco põe o arredondamento na 1ª parcela (ex.: 56,68 e depois 56,66).
+    instTotal: inst && m.totalAmount ? Math.abs(m.totalAmount) : null,
     billMonth: m.billForecastDate ? String(m.billForecastDate).slice(0, 7) : (m.billPostDate ? String(m.billPostDate).slice(0, 7) : ''),
     mcc: m.payeeMCC || null,
     cardNumber: m.cardNumber ? String(m.cardNumber).replace(/\D/g, '').slice(-4) || null : null,
@@ -1970,7 +1972,10 @@ async function sync(){
         // na primeira vez, busca os últimos INITIAL_MONTHS meses.
         const mine = prev.filter(t => t.cardId === a.id);
         const last = mine.reduce((m, t) => t.date > m ? t.date : m, '');
-        const from = last && !cloudEmpty ? iso(new Date(new Date(last + 'T12:00:00').getTime() - REFETCH_DAYS * 864e5)) : firstFrom;
+        let from = last && !cloudEmpty ? iso(new Date(new Date(last + 'T12:00:00').getTime() - REFETCH_DAYS * 864e5)) : firstFrom;
+        // Uma vez só: parcelas ainda em andamento salvas antes de o app guardar o valor total da compra são buscadas de novo.
+        const noTotal = isBank ? [] : mine.filter(t => t.instT > 1 && t.instN < t.instT && !('instTotal' in t) && t.date >= firstFrom);
+        for (const t of noTotal) if (t.date < from) from = t.date;
         const fetched = (await fetchTransactions(a.id, from, to)).map(x => normTx(x, a.id, isBank ? 'bank' : 'card'));
         const ids = new Set(fetched.map(t => t.id));
         const keep = mine.filter(t => (t.date < from || t.date > to) && !ids.has(t.id));
@@ -2374,6 +2379,14 @@ function monthPace(c, ym){
 }
 
 const installmentsAll = c => installments(c, true);
+// Valor das próximas parcelas. Os bancos põem o arredondamento na 1ª (45,51 e depois 45,48): com o valor total da
+// compra (que a Pluggy manda), as seguintes são o que falta dividido pelas que faltam. Sem o total, ou se a conta
+// não fizer sentido, repete a parcela conhecida.
+function nextInstValue(t){
+  if (t.instN !== 1 || !(t.instTotal > 0) || !(t.instT > 1)) return t.amount;
+  const v = Math.round((t.instTotal - t.amount) / (t.instT - 1) * 100) / 100;
+  return Math.abs(v - t.amount) <= Math.max(0.05 * t.instT, 0.01) && v > 0 ? v : t.amount;
+}
 const sameInstValue = (a, b) => Math.abs(a - b) <= Math.max(0.1, Math.min(a, b) * 0.01);
 function installments(c, keepAll = false){
   // Uma compra = mesma descrição, cartão e nº de parcelas, com valor igual a poucos centavos (o banco arredonda
@@ -2397,8 +2410,9 @@ function installments(c, keepAll = false){
     // Meses em que ainda há parcela a pagar: a da fatura que ainda não venceu também conta.
     const due = [...(base > calNow ? [base] : []), ...future];
     const nowN = Math.min(t.instT, t.instN + Math.max(0, diffM(base, calNow)));
-    return { t, base, desc: t.desc, cardId: t.cardId, category: t.category, value: t.amount, total: t.instT, nowN,
-      future, due, left: due.length * t.amount, end: addM(base, t.instT - t.instN), totalAmount: t.amount * t.instT };
+    const next = nextInstValue(t);
+    return { t, base, desc: t.desc, cardId: t.cardId, category: t.category, value: t.amount, next, total: t.instT, nowN,
+      future, due, left: (base > calNow ? t.amount : 0) + future.length * next, end: addM(base, t.instT - t.instN), totalAmount: t.amount * t.instT };
   }).filter(p => keepAll || p.due.length).sort((a, b) => b.left - a.left);
 }
 
@@ -2488,7 +2502,7 @@ function commitments(c){
   const rec = all.filter(r => r.sub), bills = all.filter(r => !r.sub);
   const months = Array.from({ length: 12 }, (_, i) => addM(cur, i + 1));
   const by = Object.fromEntries(months.map(m => [m, { inst:0, bill:0, rec:0, loan:0 }]));
-  for (const p of inst) for (const m of p.due) if (by[m]) by[m].inst += p.value;
+  for (const p of inst) for (const m of p.due) if (by[m]) by[m].inst += m === p.base ? p.value : p.next;
   const recMonthly = rec.reduce((s, r) => s + r.avg, 0), billMonthly = bills.reduce((s, r) => s + r.avg, 0);
   for (const m of months) { by[m].rec = recMonthly; by[m].bill = billMonthly; }
   if (ui.card === 'all') for (const l of db.loans) { if (l.dir !== 'tomei') continue; const li = loanInfo(l); for (const m of li.schedule) if (by[m]) by[m].loan += li.value; }
@@ -3428,7 +3442,7 @@ function cardBillsCalc(card){
   const inBill = k => (byBill.get(k) || []).slice();
   const instAll = installmentsAll({ T: all, card });
   // Só nas faturas que ainda não fecharam: nas fechadas, as parcelas que o banco lançou são as que valem.
-  const projected = k => k < open ? [] : instAll.flatMap(p => { const d = diffM(p.base, k); return d >= 1 && d <= p.t.instT - p.t.instN ? [{ ...p, n: p.t.instN + d }] : []; });
+  const projected = k => k < open ? [] : instAll.flatMap(p => { const d = diffM(p.base, k); return d >= 1 && d <= p.t.instT - p.t.instN ? [{ ...p, n: p.t.instN + d, value: p.next }] : []; });
   const net = l => sum(l.filter(t => t.kind === 'out')) - sum(l.filter(t => t.kind === 'in'));
   const totals = new Map();
   const totalOf = k => { if (!totals.has(k)) totals.set(k, net(byBill.get(k) || []) + projected(k).reduce((s, p) => s + p.value, 0)); return totals.get(k); };
