@@ -2,6 +2,12 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.3 — 26/12/2026
+
+- Visão geral: uma conta só, que parte da renda do mês e chega no que sobra ou falta na conta: renda, menos os gastos do mês, menos as contas fixas que ainda vão cair, menos as compras do mês anterior que estão nas faturas de agora, menos (ou mais) o saldo com que o mês começou, e outros. Saiu a frase de explicação.
+- As faturas a pagar no período e as já pagas ficam numa linha embaixo da conta, com a caixinha para marcar ou desmarcar como paga.
+- A linha do mês mostra só a porcentagem da renda já gasta, a barra e o ritmo, sem repetir os valores da conta.
+
 ## 1.21.2 — 26/12/2026
 
 - Visão geral: a explicação de por que falta na conta virou uma frase só, debaixo do número (ex.: "Pela renda de dezembro sobrariam R$ 1.000, mas as faturas até 9 de jan trazem R$ 2.000 de compras de novembro e o mês começou com a conta em −R$ 300."). Saiu a segunda conta, que repetia o resultado.

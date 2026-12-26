@@ -644,7 +644,8 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-pace.bad{color:#FF9AA8}
 .hf-first{font-weight:600;color:#fff}
 .hero.cash .hf-cashbox{justify-content:flex-start;align-self:start}
-.hf-paidline{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:.72rem;color:rgba(255,255,255,.55);border-top:1px solid rgba(255,255,255,.1);margin-top:8px;padding-top:8px}
+.hf-paidline{display:flex;flex-direction:column;gap:4px;align-items:flex-start;font-size:.72rem;color:rgba(255,255,255,.55);border-top:1px solid rgba(255,255,255,.1);margin-top:8px;padding-top:8px}
+.hf-paidline>div{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 .hf-chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:rgba(255,255,255,.75);opacity:1}
 .hf-chk input{width:13px;height:13px;margin:0;accent-color:#C9F27B;cursor:pointer}
 @media (max-width:860px){ .hero.cash{grid-template-columns:minmax(0,1fr)} .hf-pace{margin-left:0} }
@@ -2917,7 +2918,7 @@ function heroCash(P, S, I, R, stale, c){
       <span class="hero-val num${neg ? ' neg-h' : ''}${stale ? ' hf-old' : ''}">${money(Math.abs(v))}</span>
       ${stale ? `<span class="pill hf-upd">Atualizando com o banco… estes valores são de ${when} e podem mudar</span>` : ''}
       <span class="hero-sub">${neg
-        ? `O saldo das contas não cobre as faturas e contas fixas que vencem até ${esc(endTxt)}.`
+        ? `É o que vai faltar para pagar as faturas e contas fixas que vencem até ${esc(endTxt)}.`
         : `Depois de pagar as faturas e contas fixas até ${esc(endTxt)}. Dá cerca de <b>${money0(v / daysLeft)} por dia</b>.`}</span>
     </div>
     <div class="hero-inc hf-cashbox${stale ? ' hf-old' : ''}">
@@ -2934,8 +2935,8 @@ function heroCash(P, S, I, R, stale, c){
         ${Math.abs(Bg.other) >= 1 ? calc(Bg.other < 0 ? '−' : '+', 'Outros', money(Math.abs(Bg.other)), 'transferências entre contas, estornos') : ''}
         <div class="hf-c hf-total"><span>=</span><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
       </div>
-      ${R.items.length ? `<div class="hf-paidline">${R.items.some(x => !x.paid) ? `<span>Faturas a pagar até ${esc(endTxt)}:</span>${R.items.filter(x => !x.paid).map(x => `<label class="hf-chk" title="Marcar como paga"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}">${esc(x.card.name)} ${money0(x.amount)}</label>`).join('')}` : ''}
-        ${R.items.some(x => x.paid) ? `<span>Já pagas:</span>${R.items.filter(x => x.paid).map(x => `<label class="hf-chk"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" checked title="Desmarcar">${esc(x.card.name)}</label>`).join('')}` : ''}</div>` : ''}
+      ${R.items.length ? `<div class="hf-paidline">${R.items.some(x => !x.paid) ? `<div><span>Faturas a pagar até ${esc(endTxt)}:</span>${R.items.filter(x => !x.paid).map(x => `<label class="hf-chk" title="Marcar como paga"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}">${esc(x.card.name)} ${money0(x.amount)}</label>`).join('')}</div>` : ''}
+        ${R.items.some(x => x.paid) ? `<div><span>Já pagas:</span>${R.items.filter(x => x.paid).map(x => `<label class="hf-chk"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" checked title="Desmarcar">${esc(x.card.name)}</label>`).join('')}</div>` : ''}</div>` : ''}
     </div>
     <div class="hf-month${stale ? ' hf-old' : ''}">
       <div class="hero-row"><span>${esc(mName(ym))[0].toUpperCase() + esc(mName(ym)).slice(1)}: <b class="num">${Math.round(spent / (I.total || 1) * 100)}%</b> da renda já gasto</span>
