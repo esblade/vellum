@@ -644,12 +644,9 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-pace.bad{color:#FF9AA8}
 .hf-first{font-weight:600;color:#fff}
 .hero.cash .hf-cashbox{justify-content:flex-start;align-self:start}
-.hf-why{margin-top:6px;width:100%;max-width:440px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:8px 12px}
-.hf-why summary{cursor:pointer;font-size:.8rem;font-weight:600;color:rgba(255,255,255,.85);list-style-position:outside;margin-left:14px}
-.hf-why[open] summary{margin-bottom:4px}
-.hf-why .hf-c{font-size:.78rem}
-.hf-off>span:nth-child(2),.hf-off b{opacity:.5}
-.hf-off b{text-decoration:line-through}
+.hf-why{color:rgba(255,255,255,.72);max-width:460px}
+.hf-why b{color:#fff}
+.hf-paidline{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:.72rem;color:rgba(255,255,255,.55);border-top:1px solid rgba(255,255,255,.1);margin-top:8px;padding-top:8px}
 .hf-chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:rgba(255,255,255,.75);opacity:1}
 .hf-chk input{width:13px;height:13px;margin:0;accent-color:#C9F27B;cursor:pointer}
 @media (max-width:860px){ .hero.cash{grid-template-columns:minmax(0,1fr)} .hf-pace{margin-left:0} }
@@ -2913,20 +2910,19 @@ function heroCash(P, S, I, R, stale, c){
   // Linha do mês: quanto já foi gasto da renda e para onde o ritmo leva
   const spent = S.fixedTotal + S.varTotal, endLeft = I.total - P.projection;
   const base = Math.max(I.total, spent + S.pendingTotal) || 1, w = x => Math.max(0, x / base * 100).toFixed(1);
-  // Por que a conta tem menos do que sobra da renda: aparece quando a diferença passa de R$ 100.
+  // Por que a conta tem menos do que sobra da renda, numa frase (quando a diferença passa de R$ 100).
+  // Só os motivos de peso: as faturas trazendo compras do mês anterior e a conta que começou o mês negativa.
   const Bg = c ? cashBridge(c, S, I, R) : null;
   const why = Bg && Bg.budget - v >= 100 ? (() => {
-    const row = (op, label, val, cls = '') => `<div class="hf-c${cls ? ' ' + cls : ''}"><span>${op}</span><span>${label}</span><b class="num">${money(Math.abs(val))}</b></div>`;
-    const q = Bg.budget >= 0 && neg ? `Por que falta, se a renda de ${esc(mName(ym))} ainda tem ${money0(Bg.budget)}?` : `Por que a conta tem menos do que sobra da renda?`;
-    return `<details class="hf-why"${Bg.budget >= 0 && neg ? ' open' : ''}><summary>${q}</summary><div class="hf-calc">
-      ${row(Bg.budget < 0 ? '−' : '', Bg.budget < 0 ? `Renda de ${esc(mName(ym))} que já passou` : `Sobra da renda de ${esc(mName(ym))}`, Bg.budget)}
-      ${Math.abs(Bg.extra) >= 1 ? (Bg.extra > 0
-        ? row('−', `Faturas maiores que o gasto no cartão <small>faturas até ${shortDate(Bg.en)}: ${money0(Bg.bills)} · gasto no cartão em ${esc(mName(ym))}: ${money0(Bg.cardSpent)}. A diferença são compras de ${esc(mName(Bg.prev))} pagas agora</small>`, Bg.extra)
-        : row('+', `Gasto no cartão que só vence depois <small>gasto no cartão em ${esc(mName(ym))}: ${money0(Bg.cardSpent)} · faturas até ${shortDate(Bg.en)}: ${money0(Bg.bills)}</small>`, Bg.extra)) : ''}
-      ${Math.abs(Bg.startBal) >= 1 ? row(Bg.startBal < 0 ? '−' : '+', Bg.startBal < 0 ? `O mês começou com a conta negativa <small>saldo em ${shortDate(Bg.st)}</small>` : `Saldo que já havia em ${shortDate(Bg.st)}`, Bg.startBal) : ''}
-      ${Math.abs(Bg.other) >= 1 ? row(Bg.other < 0 ? '−' : '+', `Outras diferenças <small>transferências entre suas contas, rendas de fora das contas, estornos</small>`, Bg.other) : ''}
-      <div class="hf-c hf-total"><span>=</span><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
-    </div></details>`;
+    const rs = [];
+    if (Bg.extra >= 50) rs.push(`as faturas até ${esc(endTxt)} trazem <b>${money0(Bg.extra)}</b> de compras de ${esc(mName(Bg.prev))}`);
+    if (Bg.startBal <= -50) rs.push(`o mês começou com a conta em <b>−${money0(-Bg.startBal)}</b>`);
+    if (Bg.other <= -100) rs.push(`outros <b>${money0(-Bg.other)}</b> saíram em transferências entre contas e estornos`);
+    if (!rs.length) return '';
+    const list = rs.length > 1 ? rs.slice(0, -1).join(', ') + ' e ' + rs[rs.length - 1] : rs[0];
+    return `<span class="hero-sub hf-why">${Bg.budget >= 0
+      ? `Pela renda de ${esc(mName(ym))} sobrariam ${money0(Bg.budget)}, mas ${list}.`
+      : `Além de os gastos passarem da renda, ${list}.`}</span>`;
   })() : '';
   const paidCk = x => `<label class="hf-chk"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}"${x.paid ? ' checked' : ''}>${x.paid ? 'marcada como paga' : 'marcar como paga'}</label>`;
   return `<section class="hero cash">
@@ -2943,10 +2939,11 @@ function heroCash(P, S, I, R, stale, c){
       <div class="hf-calc">
         ${calc('', 'Saldo nas contas', (R.bal < 0 ? '−' : '') + money(Math.abs(R.bal)), '', 'hf-first')}
         ${R.exp ? calc('+', 'Renda a receber', money(R.exp), esc(I.expectedList.map(x => x.desc).slice(0, 2).join(', ')) + (I.expectedList.length > 2 ? '…' : '')) : ''}
-        ${R.items.map(x => calc('−', `Fatura ${esc(x.card.name)}`, x.paid ? money(x.amount) : money(x.amount), `vence ${shortDate(x.due)} · ${paidCk(x)}`, x.paid ? 'hf-off' : '')).join('')}
+        ${R.items.filter(x => !x.paid).map(x => calc('−', `Fatura ${esc(x.card.name)}`, money(x.amount), `vence ${shortDate(x.due)} · ${paidCk(x)}`)).join('')}
         ${R.fixed ? calc('−', 'Contas fixas que ainda vão cair', money(R.fixed), plural(S.pending.length, 'conta', 'contas')) : ''}
         <div class="hf-c hf-total"><span>=</span><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
       </div>
+      ${R.items.some(x => x.paid) ? `<div class="hf-paidline">Já pagas, fora da conta: ${R.items.filter(x => x.paid).map(x => `<label class="hf-chk"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}" checked title="Desmarcar">${esc(x.card.name)}</label>`).join('')}</div>` : ''}
     </div>
     <div class="hf-month${stale ? ' hf-old' : ''}">
       <div class="hero-row"><span>Gastos de ${esc(mName(ym))}: <b class="num">${money(spent)}</b> de <b class="num">${money(I.total)}</b> de renda${I.expected > 0 ? ' (com a prevista)' : ''}</span>
