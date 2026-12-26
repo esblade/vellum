@@ -650,7 +650,7 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-r b.hf-plus{color:#C9F27B}
 .hf-r.hf-total{border-top:1px solid rgba(255,255,255,.18);margin-top:4px;padding-top:8px;font-weight:700;color:#fff}
 .hf-r.hf-total b{font-size:1rem}
-.hf-bills{border-top:1px solid rgba(255,255,255,.12);margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:2px}
+.hf-bills{width:100%;max-width:440px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:16px;margin-top:10px;padding:10px 14px;display:flex;flex-direction:column;gap:2px}
 .hf-bills-t{font-size:.74rem;font-weight:600;color:rgba(255,255,255,.75);margin-bottom:2px}
 .hf-bills-t span{font-weight:400;color:rgba(255,255,255,.45);margin-left:6px}
 .hf-bill{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:.78rem;color:rgba(255,255,255,.85);padding:3px 0;cursor:pointer}
@@ -2936,6 +2936,10 @@ function heroCash(P, S, I, R, stale, c){
       <span class="hero-sub">${neg
         ? `É o que vai faltar para pagar as faturas e contas fixas que vencem até ${esc(endTxt)}.`
         : `Depois de pagar as faturas e contas fixas até ${esc(endTxt)}. Dá cerca de <b>${money0(v / daysLeft)} por dia</b>.`}</span>
+      ${R.items.length ? `<div class="hf-bills"><div class="hf-bills-t">Faturas até ${esc(endTxt)} <span>marque as que já pagou</span></div>
+        ${R.items.map(x => `<label class="hf-bill${x.paid ? ' paid' : ''}"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}"${x.paid ? ' checked' : ''}>
+          <span>${esc(x.card.name)}<small>${x.paid ? 'paga' : 'vence ' + shortDate(x.due)}</small></span><b class="num">${money(x.amount)}</b></label>`).join('')}
+      </div>` : ''}
     </div>
     <div class="hero-inc hf-cashbox${stale ? ' hf-old' : ''}">
       <div class="hf-calc">
@@ -2951,10 +2955,6 @@ function heroCash(P, S, I, R, stale, c){
         ${Math.abs(Bg.other) >= 1 ? line('Outros', Bg.other, 'transferências entre contas, estornos') : ''}
         <div class="hf-r hf-total"><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
       </div>
-      ${R.items.length ? `<div class="hf-bills"><div class="hf-bills-t">Faturas até ${esc(endTxt)} <span>marque as que já pagou</span></div>
-        ${R.items.map(x => `<label class="hf-bill${x.paid ? ' paid' : ''}"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}"${x.paid ? ' checked' : ''}>
-          <span>${esc(x.card.name)}<small>${x.paid ? 'paga' : 'vence ' + shortDate(x.due)}</small></span><b class="num">${money(x.amount)}</b></label>`).join('')}
-      </div>` : ''}
     </div>
     <div class="hf-month${stale ? ' hf-old' : ''}">
       <div class="hero-row"><span>Já gastou <b class="num">${money0(spent)}</b> de <b class="num">${money0(I.total)}</b> da renda de ${esc(mName(ym))} <span class="hf-pct">(${Math.round(spent / (I.total || 1) * 100)}%)</span></span>
