@@ -1103,3 +1103,22 @@ test('próximas parcelas pelo valor total da compra (o banco põe o arredondamen
   const by = plain(app.run(`commitments(context()).by`));
   assert.equal(Math.round(by['2027-01'].inst * 100) / 100, 208.28);
 });
+
+test('painel: explica por que a conta tem menos do que sobra da renda (faturas × gasto no cartão, saldo do começo do mês)', () => {
+  // relógio dos testes: 3/12/2026, mês de 1 a 31/12
+  setData([
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: '2026-12-01', desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
+    { id: 'p', cardId: 'b1', acct: 'bank', date: '2026-12-02', desc: 'PAGAMENTO FATURA CARTAO', category: 'Pagamento de fatura', amount: 3000, kind: 'out', isPayment: true },
+    { id: 'm', cardId: 'c1', date: '2026-12-02', desc: 'Mercado', category: 'Mercado', amount: 500, kind: 'out' }
+  ], { cards: [{ id: 'c1', name: 'Cartão', close: '2026-12-13', due: '2026-12-20', limit: 9000, available: 8500 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 1800 }] });
+  app.run(`db.income = { auto: true, months: {} }; db.cardPrefs = {}; ui.month = curYM(); ui.card = 'all'`);
+  const Bg = plain(app.run(`(() => { const c = context(), S = splitMonth(c, curYM()), I = incomeFor(curYM()); return cashBridge(c, S, I, realCash(c, S, I)); })()`));
+  assert.equal(Bg.budget, 4500);          // 5.000 − 500
+  assert.equal(Bg.bills, 3500);           // 3.000 pagos + 500 a vencer
+  assert.equal(Bg.extra, 3000);           // faturas − gasto no cartão do mês
+  assert.equal(Math.round(Bg.startBal), -200);
+  assert.equal(Math.round(Bg.other), 0);
+  const txt = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
+  assert.match(txt, /Por que a conta tem menos do que sobra da renda\?/);
+  assert.match(txt, /Sobra da renda de \S+\s*R\$\s?4\.500,00[\s\S]*?Faturas maiores que o gasto no cartão[\s\S]*?R\$\s?3\.000,00[\s\S]*?começou com a conta negativa[\s\S]*?R\$\s?200,00[\s\S]*?Sobra na conta\s*R\$\s?1\.300,00/);
+});
