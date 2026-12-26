@@ -2,6 +2,16 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.8 — 26/12/2026
+
+- Estornos: um estorno com nome de loja (por exemplo, "ESTORNO LOJA X") só cancela as próximas parcelas de uma compra parcelada da mesma loja. Antes, bastava ter o mesmo valor, e o estorno de uma compra à vista podia cancelar o parcelado de outra loja. "Estorno de compra", sem nome, continua funcionando como antes.
+- Troca de conta no mesmo aparelho:
+  - os dados guardados no aparelho ficam ligados à conta; se outra conta entrar, eles são apagados antes, e nada da conta anterior (chaves, conexões, metas, transações) vai para a nova;
+  - ao sair em uma aba, as outras abas deixam de usar os dados que tinham na memória;
+  - uma atualização com o banco que estava em andamento ao sair não grava mais por cima;
+  - ao sair, os avisos deste aparelho são desligados, para não continuar recebendo os alertas da conta que saiu;
+  - se houver alterações ainda não enviadas (sem internet), o app avisa antes de sair.
+
 ## 1.21.7 — 26/12/2026
 
 - Valores em reais aceitam o formato brasileiro em todos os campos (metas, renda, lançamentos, objetivos, empréstimos, divisão de compras): "1.500" é mil e quinhentos, "1.234,56" e "R$ 99,90" também valem. Antes, "1.500" virava R$ 1,50 sem aviso. Os valores já preenchidos aparecem como 1.234,56, e um texto que não é número não deixa salvar.
