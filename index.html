@@ -3428,8 +3428,9 @@ function cardBillsCalc(card){
     if (depth <= 0 || k > open || (prev <= minKey && !off)) return none;
     const pd = billDates(prev, card); if (daysUntil(pd.due) >= 0) return none;
     if (markedPaid(card, prev)) return none;
+    // Pagamentos do dia do fechamento em diante (quem paga no dia em que a fatura fecha está pagando ela), até a véspera do fechamento seguinte.
     const prevTotal = off ? off.total : totalOf(prev) + carryDetail(prev, depth - 1).v;
-    const win = pays.filter(t => t.date > pd.close && t.date <= billDates(k, card).close);
+    const win = pays.filter(t => t.date >= pd.close && t.date < billDates(k, card).close);
     if (win.length) {
       const c = prevTotal - sum(win);
       if (Math.abs(c) < 1 || (c < 0 && !off)) return none;
@@ -3467,18 +3468,18 @@ function togglePaid(cardId, key){
 }
 function paidAfter(card, close, total, key){
   if (key && markedPaid(card, key)) return total;
-  const onCard = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > close));
+  const onCard = sum(allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date >= close));
   if (onCard > 0) return onCard;
-  return allTx().some(t => looksCardPayOut(t) && t.date > close && Math.abs(t.amount - total) <= 1) ? total : 0;
+  return allTx().some(t => looksCardPayOut(t) && t.date >= close && Math.abs(t.amount - total) <= 1) ? total : 0;
 }
 // Pagamento de uma fatura: quanto, quando e por onde (crédito no cartão, saída da conta corrente ou marcada por você).
 function billPayment(card, key){
   const B = cardBills(card), d = billDates(key, card), nextClose = billDates(addM(key, 1), card).close;
   const off = B.official(key), total = off ? off.total : B.balanceOf(key);
   if (markedPaid(card, key)) return { total, paid: total, date: '', how: 'marcada por você', list: [] };
-  const onCard = allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date > d.close && t.date <= nextClose);
+  const onCard = allTx().filter(t => t.cardId === card.id && t.kind === 'in' && t.isPayment && !t.ignored && t.date >= d.close && t.date < nextClose);
   if (onCard.length) return { total, paid: sum(onCard), date: onCard.map(t => t.date).sort().pop(), how: 'no cartão', list: onCard };
-  const bank = allTx().find(t => looksCardPayOut(t) && t.date > d.close && t.date <= nextClose && Math.abs(t.amount - total) <= 1);
+  const bank = allTx().find(t => looksCardPayOut(t) && t.date >= d.close && t.date < nextClose && Math.abs(t.amount - total) <= 1);
   if (bank) return { total, paid: total, date: bank.date, how: 'pela conta corrente', list: [bank] };
   return { total, paid: 0, date: '', how: '', list: [] };
 }

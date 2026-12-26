@@ -1012,3 +1012,18 @@ test('saldo da fatura anterior: não entra se você marcou como paga, nem passa 
   app.run(`db.cardPrefs = { c1: { paid: [addM(billKeyFor(today(), context().cards[0]), -1)] } }`);
   assert.equal(open().carry, 0);
 });
+
+test('pagamento no dia do fechamento paga a fatura que fechou; pagamentos depois abatem a próxima', () => {
+  setCard({ close: shift(10), due: shift(17), limit: null, available: null }, []);
+  const card = () => 'context().cards[0]';
+  const prevKey = app.run(`addM(billKeyFor(today(), ${card()}), -1)`);
+  const pd = plain(app.run(`billDates(${JSON.stringify(prevKey)}, ${card()})`));
+  setCard({ close: shift(10), due: shift(17), limit: null, available: null }, [
+    { id: 'full', cardId: 'c1', date: pd.close, desc: 'Pagamento recebido', category: 'Pagamento de fatura', amount: 4061.52, kind: 'in', isPayment: true },
+    { id: 'adv', cardId: 'c1', date: shift(-3), desc: 'Pagamento recebido', category: 'Pagamento de fatura', amount: 150, kind: 'in', isPayment: true },
+    { id: 'c', cardId: 'c1', date: shift(-2), desc: 'Compra', category: 'Compras', amount: 3843.65, kind: 'out' }
+  ], [{ id: 'prev', due: pd.due, total: 4061.52 }]);
+  const r = plain(app.run(`(() => { const B = cardBills(${card()}); return { carry: B.carryInto(B.open), bal: B.balanceOf(B.open) }; })()`));
+  assert.equal(Math.round(r.carry * 100) / 100, -150);   // pagou a anterior inteira no dia do fechamento + 150 adiantados
+  assert.equal(Math.round(r.bal * 100) / 100, 3693.65);
+});
