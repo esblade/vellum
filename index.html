@@ -1185,12 +1185,20 @@ const mShort = ym => { const [y, m] = ym.split('-').map(Number); return cap(new 
 const addMonthsDate = (d, n) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(y, m - 1 + n, 1); const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate(); return iso(new Date(t.getFullYear(), t.getMonth(), Math.min(dd, last))); };
 const daysUntil = d => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(); return Math.round((new Date(y, m - 1, dd) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5); };
 const sum = arr => arr.reduce((s, t) => s + (t.amount || 0), 0);
-const money = v => brl.format(v || 0);
-const money0 = v => brl0.format(v || 0);
+const money = v => brl.format(Math.abs(v) < 0.005 ? 0 : v || 0);
+const money0 = v => brl0.format(Math.abs(v) < 0.5 ? 0 : v || 0);
 const compact = v => 'R$ ' + cmp.format(v);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const pctTxt = v => (v > 0 ? '+' : '') + Math.round(v) + '%';
-const num = v => { const n = Number(String(v ?? '').trim().replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const num = v => {
+  let t = String(v ?? '').replace(/R\$|\s/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');          // 1.234,56
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');    // 1.500 = mil e quinhentos
+  const n = Number(t); return Number.isFinite(n) ? n : 0;
+};
+// Valor para preencher um campo de dinheiro: "1.234,56" (ou "1.500" se for inteiro); vazio se não houver.
+const numIn = v => { v = +v; return v ? v.toLocaleString('pt-BR', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) : ''; };
+const MONEY_PAT = '[R$\\s]*-?[0-9][0-9.,\\s]*';
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const shortDate = d => { if (!d) return '—'; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('pt-BR', { day:'numeric', month:'short' }).replace('.', ''); };
 const fullDate = d => { if (!d) return '—'; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('pt-BR'); };
@@ -1236,6 +1244,8 @@ let syncState = { status:'off', msg:'' };
 let pushTimer = null;
 const cloudOn = () => !!(SUPABASE.url && SUPABASE.anonKey && window.supabase);
 const ACCESS_KEY = 'cartoes.acesso';
+const OWNER_KEY = 'cartoes.dono';   // id da conta dona dos dados guardados neste aparelho
+let authGen = 0;                    // muda a cada saída/troca de conta: buscas em andamento não gravam por cima
 const canSync = () => !!sb && !!user && access === 'ok';
 
 // Cada item (renda, metas, empréstimos...) guarda quando foi alterado; na nuvem vale o mais novo de cada um.
@@ -1418,7 +1428,13 @@ async function initCloud(){
   sb.auth.onAuthStateChange((event, s2) => {
     const before = user?.id; user = s2?.user || null;
     if (event === 'SIGNED_IN' && user && user.id !== before) afterLogin();
-    if (event === 'SIGNED_OUT') { user = null; access = 'unknown'; render(); }
+    if (event === 'SIGNED_OUT') {
+      // Saiu em outra aba ou a sessão expirou: a memória volta ao que está guardado (vazio, se a outra aba limpou).
+      authGen++; user = null; access = 'unknown';
+      cfg = store.get(K.cfg, null); data = store.get(K.cache, null); db = loadDb(); newIds = new Set(); lastError = '';
+      dirty.clear(); for (const k of store.get(K.meta + '.dirty', [])) dirty.add(k);
+      render();
+    }
     if (event === 'PASSWORD_RECOVERY') setTimeout(askNewPassword, 300);
     if (event === 'SIGNED_IN') { authMsg = null; authMode = 'login'; }
   });
@@ -1428,22 +1444,39 @@ async function login(){
   const { error } = await sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.origin + location.pathname, queryParams:{ prompt:'select_account' } } });
   if (error) toast('Não foi possível abrir o login do Google: ' + error.message);
 }
+// Apaga deste aparelho tudo o que é da conta (dados, chaves, pendências); as preferências de tela ficam.
+function wipeLocal(){
+  authGen++;
+  for (const k of Object.keys(K)) if (k !== 'prefs') store.del(K[k]);
+  store.del(K.meta + '.dirty'); dirty.clear(); store.del(LOCK_KEY); store.del(ONB_KEY); store.del(ACCESS_KEY); store.del(OWNER_KEY);
+  cfg = null; data = null; db = loadDb(); newIds = new Set(); lastError = ''; locked = false;
+}
 async function logout(skipConfirm){
   if (!skipConfirm && !confirm('Sair da conta neste aparelho? Os dados continuam salvos na sua conta.')) return;
   clearTimeout(pushTimer);
   if (canSync() && dirty.size) await pushNow();
+  if (!skipConfirm && dirty.size && !confirm('Algumas alterações ainda não foram enviadas para a sua conta (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?')) return;
+  // Os avisos deste aparelho são da conta que está saindo: desliga antes, enquanto ainda há permissão para apagar.
+  try { const sub = await currentSub(); if (sub) { await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); } } catch {}
   await sb.auth.signOut();
-  for (const k of Object.keys(K)) if (k !== 'prefs') store.del(K[k]);
-  store.del(K.meta + '.dirty'); dirty.clear(); store.del(LOCK_KEY); store.del(ONB_KEY); store.del(ACCESS_KEY);
-  user = null; access = 'unknown'; cfg = null; data = null; db = loadDb(); newIds = new Set(); lastError = ''; locked = false;
+  wipeLocal();
+  user = null; access = 'unknown';
   if (cfgOpen()) location.hash = '#/inicio'; render(); toast('Você saiu da conta.');
 }
 async function afterLogin(){
+  // Dados guardados de outra conta neste aparelho não passam para esta.
+  const owner = store.get(OWNER_KEY, null);
+  if (owner && owner !== user.id) wipeLocal();
+  store.set(OWNER_KEY, user.id);
+  const g = authGen;
   if (!await checkAccess()) { render(); return; }
+  if (g !== authGen) return;
   await pullSync();
+  if (g !== authGen) return;
   if (cfgOpen()) fillCfg();
   render();   // já mostra o app com os ajustes da conta; as transações chegam em seguida
   const local = store.get(K.cache, null), cloud = await loadCloudData();
+  if (g !== authGen) return;
   cloudEmpty = !cloud;
   const t = d => d?.syncedAt ? new Date(d.syncedAt).getTime() : 0;
   data = cloud && t(cloud) >= t(local) ? cloud : (local || cloud || data);
@@ -1737,7 +1770,7 @@ async function openPluggyConnect(updateItem){
 }
 function removeConnection(id){
   const accts = [...(data?.cards || []), ...(data?.banks || [])].filter(a => a.itemId === id).map(a => a.name);
-  if (!confirm(`Tirar esta conexão do Vellum?${accts.length ? ' (' + accts.join(', ') + ')' : ''} Ela continua no seu Meu Pluggy; você pode conectar de novo depois.`)) return;
+  if (!confirm(`Tirar esta conexão do Vellum?${accts.length ? ' (' + accts.join(', ') + ')' : ''} O histórico dessas contas sai do Vellum (aqui e na nuvem). Ela continua no seu Meu Pluggy; se conectar de novo, voltam os últimos ${INITIAL_MONTHS} meses.`)) return;
   const next = readCfgForm(); next.itemIds = next.itemIds.filter(x => x !== id);
   $('#fItems').value = next.itemIds.join('\n');
   if (next.itemIds.length) saveCfg(next, { close: false }); else { cfg = next; store.set(K.cfg, cfg); touch(); schedulePush(); }
@@ -1899,28 +1932,29 @@ async function fetchTransactions(accountId, from, to){
   // Resposta { results, next }: "next" é a query string da próxima página (null no fim);
   // dela só se reaproveita o valor de "after", conforme a documentação da Pluggy.
   const out = [];
-  const used = new Set();
+  const used = new Set(), seen = new Set();
   let after = null;
   for (let i = 0; i < 100; i++) {
     const q = new URLSearchParams({ accountId, dateFrom: from, dateTo: to });
     if (after) q.set('after', after);
     const t = await api('/v2/transactions?' + q);
-    out.push(...(t.results || []));
-    if (!t.next) break;
+    for (const x of t.results || []) if (!x.id || !seen.has(x.id)) { if (x.id) seen.add(x.id); out.push(x); }
+    if (!t.next) { out.complete = true; break; }
     after = new URLSearchParams(String(t.next).replace(/^[^?]*\?/, '')).get('after');
     if (!after || used.has(after)) break;
     used.add(after);
   }
+  // Sem "complete": a busca parou antes do fim (limite de páginas ou cursor repetido); quem chama não deve apagar nada.
   return out;
 }
 
 async function fetchBills(accountId){
-  // GET /bills (paginação por página). Opcional: se o intermediário ainda não liberar /bills, segue sem faturas.
+  // GET /bills (paginação por página). Em erro devolve null: quem chama mantém as faturas que já tinha.
   try {
     const b = await api(`/bills?accountId=${encodeURIComponent(accountId)}&pageSize=12`);
     return (b.results || []).map(x => ({ id: x.id || null, due: String(x.dueDate || '').slice(0, 10), total: Math.abs(x.totalAmount || 0), min: x.minimumPaymentAmount ?? null }))
       .sort((a, b) => b.due.localeCompare(a.due));
-  } catch { return []; }
+  } catch { return null; }
 }
 
 // Data da transação no fuso de Brasília. Data sem horário (meia-noite em UTC) fica como veio;
@@ -1958,12 +1992,13 @@ async function sync(){
   if (!cfg) { openCfg(); return; }
   if (busy) return;
   busy = true; render();
+  const g = authGen;
   try {
     const now = new Date();
     const to = iso(now);
     const firstFrom = iso(new Date(now.getFullYear(), now.getMonth() - (INITIAL_MONTHS - 1), 1));
     const prev = data?.tx || [];
-    const cards = [], banks = [], tx = [], found = [], bills = {}, changed = [], stale = [];
+    const cards = [], banks = [], tx = [], found = [], bills = {}, changed = [], stale = [], kept = [], oldBills = [];
     for (const itemId of cfg.itemIds) {
       let bank = '', status = '', bankAt = '';
       try {
@@ -1974,6 +2009,19 @@ async function sync(){
       } catch { status = 'conexão não encontrada'; }
       const acc = await api(`/accounts?itemId=${encodeURIComponent(itemId)}`);
       const list = acc.results || [];
+      // A conexão não devolveu nenhum cartão ou conta, mas já tinha antes (atualizando no banco, reautorizada…):
+      // mantém o que havia, sem apagar o histórico. Só some de verdade quando a conexão é removida nos Ajustes.
+      if (!list.some(a => a.type === 'CREDIT' || a.type === 'BANK')) {
+        const old = [...(data?.cards || []), ...(data?.banks || [])].filter(a => a.itemId === itemId);
+        if (old.length) {
+          for (const a of old) {
+            (a.type === 'bank' ? banks : cards).push(a);
+            tx.push(...prev.filter(t => t.cardId === a.id));
+            if (data?.bills?.[a.id]) bills[a.id] = data.bills[a.id];
+          }
+          kept.push(bank || old[0].bank || itemId.slice(0, 8) + '…');
+        }
+      }
       found.push(`${bank || itemId.slice(0, 8) + '…'} (${status || 'sem status'}): ` +
         (list.length ? list.map(a => `${a.name || 'conta'} [${a.type}${a.subtype ? '/' + a.subtype : ''}]`).join(', ') : 'nenhuma conta'));
       for (const a of list) {
@@ -1999,23 +2047,32 @@ async function sync(){
         // Uma vez só: parcelas ainda em andamento salvas antes de o app guardar o valor total da compra são buscadas de novo.
         const noTotal = isBank ? [] : mine.filter(t => t.instT > 1 && t.instN < t.instT && !('instTotal' in t) && t.date >= firstFrom);
         for (const t of noTotal) if (t.date < from) from = t.date;
-        const fetched = (await fetchTransactions(a.id, from, to)).map(x => normTx(x, a.id, isBank ? 'bank' : 'card'));
+        const raw = await fetchTransactions(a.id, from, to);
+        const fetched = raw.map(x => normTx(x, a.id, isBank ? 'bank' : 'card'));
         const ids = new Set(fetched.map(t => t.id));
-        const keep = mine.filter(t => (t.date < from || t.date > to) && !ids.has(t.id));
-        stale.push(...mine.filter(t => t.date >= from && t.date <= to && !ids.has(t.id)).map(t => t.id));
+        // Busca incompleta: guarda tudo o que já havia; só apaga o que sumiu quando a busca foi até o fim.
+        const keep = mine.filter(t => (!raw.complete || t.date < from || t.date > to) && !ids.has(t.id));
+        if (raw.complete) stale.push(...mine.filter(t => t.date >= from && t.date <= to && !ids.has(t.id)).map(t => t.id));
         tx.push(...keep, ...fetched);
         changed.push(...(cloudEmpty ? [...keep, ...fetched] : fetched));
-        if (!isBank) bills[a.id] = await fetchBills(a.id);
+        if (!isBank) {
+          const b = await fetchBills(a.id), old = data?.bills?.[a.id];
+          bills[a.id] = b ?? old ?? [];
+          if (!b && old?.length) oldBills.push(card.name);
+        }
       }
     }
+    // Nada veio de nenhuma conexão: não troca os dados salvos por uma lista vazia.
+    if (!cards.length && !banks.length) throw new Error('Nenhum cartão ou conta encontrado. Os dados salvos foram mantidos. O que veio de cada conexão: ' + found.join('; ') + '.');
+    if (g !== authGen) return;   // a conta mudou durante a busca: não grava nada
     const cardIds = new Set([...cards, ...banks].map(c => c.id));
     stale.push(...prev.filter(t => !cardIds.has(t.cardId)).map(t => t.id));
     data = { cards, banks, tx, bills, syncedAt: new Date().toISOString() };
     store.set(K.cache, data);
     markNew();
     if (canSync()) { await saveCloudData(changed, [...new Set(stale)]); if (syncState.status === 'ok') cloudEmpty = false; }
-    lastError = '';
-    if (!cards.length && !banks.length) lastError = 'Nenhum cartão ou conta encontrado. O que veio de cada conexão: ' + found.join('; ') + '.';
+    lastError = kept.length ? `${kept.join(', ')}: a conexão não devolveu contas desta vez (o banco pode estar atualizando). Mantive os dados anteriores.`
+      : oldBills.length ? `${oldBills.join(', ')}: não consegui buscar as faturas agora. Os valores das faturas são os da última atualização.` : '';
   } catch (e) {
     lastError = e.message || String(e);
   } finally {
@@ -2140,13 +2197,17 @@ function classifyAll(){
       if (da <= Math.max(1, o.amount * 0.005) && dd <= 10) rtPairs.push({ o: String(o.id), i: String(i.id), da: Math.round(da * 100), dd, k: o.date + '|' + o.id + '|' + i.id }); }
   rtPairs.sort((a, b) => a.da - b.da || a.dd - b.dd || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
   for (const p of rtPairs) if (!roundTrip.has(p.o) && !roundTrip.has(p.i)) { roundTrip.add(p.o); roundTrip.add(p.i); }
+  // Fatura que o banco ainda não informou (aberta): vale o vencimento previsto dela, como na fechada. Com o mês
+  // começando no dia 10, a fatura que vence em 9/1 é do mês financeiro de dezembro.
+  const cardOf = Object.fromEntries((data.cards || []).map(k => [k.id, k]));
+  const finOfBill = t => cardOf[t.cardId] ? finYM(billDates(t.billMonth, cardOf[t.cardId]).due) : t.billMonth;
   const out = raw.flatMap(t0 => {
     const t = { ...t0 };
     if (t.inst && !t.instT) { const m = String(t.inst).match(/(\d+)\/(\d+)/); if (m) { t.instN = +m[1]; t.instT = +m[2]; } }
     t.key = normDesc(t.desc);
     // Parcela conta no mês da fatura em que entrou (alguns bancos mandam todas com a data da compra).
     if (t.instT > 1 && t.instN > 1 && !billDue[t.billId] && !t.billMonth && purchaseDated.has(instKey(t))) t.instShift = t.instN - 1;
-    t.cm = t.instT > 1 && (billDue[t.billId] || t.billMonth) ? (billDueDate[t.billId] ? finYM(billDueDate[t.billId]) : t.billMonth) : addM(finYM(t.date), t.instShift || 0);
+    t.cm = t.instT > 1 && (billDue[t.billId] || t.billMonth) ? (billDueDate[t.billId] ? finYM(billDueDate[t.billId]) : finOfBill(t)) : addM(finYM(t.date), t.instShift || 0);
     // Pagamento da fatura feito por Pix/transferência: a Pluggy às vezes não marca como pagamento de fatura
     // e classifica como "Transferência Pix". No cartão, um crédito assim é pagamento, não estorno.
     if (t.acct === 'bank' && !t.isPayment) {
@@ -2181,14 +2242,18 @@ function markRefundedInstallments(list){
   if (!inst.length) return;
   const refunds = list.filter(t => t.kind === 'in' && t.acct !== 'bank' && t.cardId !== 'manual' && !t.isPayment && !t.ignored &&
     /\b(estorno|cancelamento|devolucao)\b/.test(t.key)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  // Palavras que identificam a loja ("ESTORNO AMAZON MKTP" -> amazon, mktp). "Estorno de compra" não tem nenhuma.
+  const shop = k => String(k || '').replace(/\b(estorno|estornad[ao]|cancelamento|cancelad[ao]|devolucao|compra|credito|ajuste|parcial|total|referente|ref|parc|parcela)\b/g, ' ')
+    .replace(/\d+\s*\/\s*\d+/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w));
+  const buys = instPurchases(inst, t => t.cm);
   const used = new Set();
   for (const r of refunds) {
-    const cand = inst.filter(t => t.cardId === r.cardId && Math.abs(t.amount - r.amount) <= 0.1 && t.date <= r.date && dayDiff(r.date, t.date) <= 60 && !used.has(t.key + '|' + t.instT + '|' + t.cardId + '|' + t.amount.toFixed(1)))
+    const rw = shop(r.key);
+    const cand = inst.filter(t => t.cardId === r.cardId && Math.abs(t.amount - r.amount) <= 0.1 && (!rw.length || shop(t.key).some(w => rw.includes(w))) && t.date <= r.date && dayDiff(r.date, t.date) <= 60 && !used.has(t.key + '|' + t.instT + '|' + t.cardId + '|' + t.amount.toFixed(1)))
       .sort((a, b) => a.date > b.date ? -1 : a.date < b.date ? 1 : 0);
     const hit = cand[0]; if (!hit) continue;
     used.add(hit.key + '|' + hit.instT + '|' + hit.cardId + '|' + hit.amount.toFixed(1));
-    for (const t of inst) {
-      if (t.cardId !== hit.cardId || t.key !== hit.key || t.instT !== hit.instT || !sameInstValue(t.amount, hit.amount)) continue;
+    for (const t of buys.find(l => l.includes(hit)) || []) {
       t.instRefunded = true;
       if (t.instN > hit.instN && !db.overrides[t.origId || t.id]) { t.ignored = true; t.instCancelled = true; }
     }
@@ -2374,7 +2439,7 @@ function dailyBaseline(c, ym){
   const big = bigThreshold(list);
   const recKeys = new Set(recurring(c).map(r => normDesc(r.desc)));
   const daily = list.filter(t => t.amount <= big && !recKeys.has(t.key));
-  return { rate: sum(daily) / months.reduce((a, m) => a + finDays(m), 0), big };
+  return { rate: sum(daily) / months.reduce((a, m) => a + finDays(m), 0), big, recKeys };
 }
 function monthPace(c, ym){
   const isCur = ym === curYM();
@@ -2389,7 +2454,7 @@ function monthPace(c, ym){
     const base = dailyBaseline(c, ym);
     if (base) {
       oneOff = cur.filter(t => t.amount > base.big && !(t.instT > 1));
-      const curDaily = sum(cur.filter(t => t.amount <= base.big && !(t.instT > 1))) / day;
+      const curDaily = sum(cur.filter(t => t.amount <= base.big && !(t.instT > 1) && !base.recKeys.has(t.key))) / day;
       const rate = day >= 10 ? (base.rate + curDaily) / 2 : base.rate;
       const recPending = recurring(c).filter(r => !r.paidThisMonth).reduce((a, r) => a + r.avg, 0);
       const L = loanMonth(c, ym);
@@ -2411,23 +2476,50 @@ function nextInstValue(t){
   return Math.abs(v - t.amount) <= Math.max(0.05 * t.instT, 0.01) && v > 0 ? v : t.amount;
 }
 const sameInstValue = (a, b) => Math.abs(a - b) <= Math.max(0.1, Math.min(a, b) * 0.01);
-function installments(c, keepAll = false){
-  // Uma compra = mesma descrição, cartão e nº de parcelas, com valor igual a poucos centavos (o banco arredonda
-  // cada parcela de um jeito: 45,51 numa, 45,48 na outra). Fica a parcela mais recente de cada compra.
-  const byKey = {}, groups = [];
-  for (const t of c.T) {
-    if (!(t.instT > 1) || t.kind !== 'out' || t.ignored || t.isPayment || t.instRefunded) continue;
-    const list = byKey[[t.key, t.cardId, t.instT].join('|')] ||= [];
-    const g = list.find(x => sameInstValue(x.t.amount, t.amount));
-    if (!g) { const ng = { t }; list.push(ng); groups.push(ng); }
-    else if (t.instN > g.t.instN) g.t = t;
+// Separa as parcelas por compra: mesma descrição, cartão e nº de parcelas, com valor igual a poucos centavos (o banco
+// arredonda cada parcela de um jeito: 45,51 numa, 45,48 na outra). Se o mesmo número de parcela aparece duas vezes,
+// são duas compras iguais: cada parcela vai para a compra cujo mês da 1ª parcela combina melhor.
+// Devolve uma lista por compra, da primeira à última parcela conhecida. monthOf(t) = mês em que a parcela caiu.
+function instPurchases(list, monthOf){
+  const byKey = {}, out = [];
+  for (const t of list) {
+    const l = byKey[[t.key, t.cardId, t.instT].join('|')] ||= [];
+    const g = l.find(x => sameInstValue(x[0].amount, t.amount));
+    if (g) g.push(t); else l.push([t]);
   }
+  for (const l of Object.values(byKey)) for (const g of l) {
+    const buys = [];
+    for (const t of g.slice().sort((a, b) => a.instN - b.instN || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+      const first = addM(monthOf(t), 1 - Math.max(1, t.instN));
+      // Sem o número da parcela não dá para saber se é outra compra: fica tudo junto.
+      const fit = buys.filter(b => !(t.instN > 0) || !b.ts.some(x => x.instN === t.instN))
+        .sort((a, b) => Math.abs(diffM(a.first, first)) - Math.abs(diffM(b.first, first)))[0];
+      if (fit) fit.ts.push(t); else buys.push({ first, ts: [t] });
+    }
+    out.push(...buys.map(b => b.ts));
+  }
+  return out;
+}
+// Parcela dividida entre categorias volta a ser uma só: o banco cobra a parcela inteira. Fica a categoria da maior parte.
+function joinSplits(list){
+  const by = new Map(), out = [];
+  for (const t of list) {
+    if (!t.origId) { out.push(t); continue; }
+    const j = by.get(t.origId);
+    if (!j) { const n = { ...t, id: t.origId, big: t.amount }; by.set(t.origId, n); out.push(n); }
+    else { j.amount = Math.round((j.amount + t.amount) * 100) / 100; if (t.amount > j.big) { j.big = t.amount; j.category = t.category; } }
+  }
+  return out;
+}
+function installments(c, keepAll = false){
+  // keepAll (faturas): também as compras já no fim e as marcadas "Ignorar nos totais", que o banco continua cobrando.
+  const billOf = t => { const card = c.cardById?.[t.cardId] || c.card; return card && t.acct !== 'bank' && t.cardId !== 'manual' ? txBill(t, card) : t.cm; };
+  const groups = instPurchases(joinSplits(c.T.filter(t => t.instT > 1 && t.kind === 'out' && !t.isPayment && !t.instRefunded && (keepAll || !t.ignored))), billOf).map(l => ({ t: l[l.length - 1] }));
   const calNow = ymOf(today());
   return groups.map(({ t }) => {
     // Tudo no mês do vencimento da fatura (como no app do banco), não no mês financeiro: com o mês começando
     // no dia 10, a fatura que vence em 9/1 é do mês financeiro de dezembro, e a parcela seguinte caía duas vezes em janeiro.
-    const card = c.cardById?.[t.cardId] || c.card;
-    const base = card && t.acct !== 'bank' && t.cardId !== 'manual' ? txBill(t, card) : t.cm;
+    const base = billOf(t);
     const future = [];
     for (let k = t.instN + 1; k <= t.instT; k++) { const m = addM(base, k - t.instN); if (m > calNow) future.push(m); }
     // Meses em que ainda há parcela a pagar: a da fatura que ainda não venceu também conta.
@@ -2746,7 +2838,9 @@ function viewInicio(c){
   const prevName = mName(P.prev);
   const S = splitMonth(c, ym), Sp = splitMonth(c, P.prev);
   const sameP = l => P.isCur ? l.filter(t => P.dayOf(t) <= P.day) : l;
-  const cm = commitments(c), nextM = addM(curYM(), 1), nx = cm.by[nextM];
+  // Os compromissos são por mês de vencimento (calendário). Com início do mês > 1, o próximo mês financeiro
+  // pode ser o mês de calendário atual, que não está na lista: usa então o primeiro mês dela.
+  const cm = commitments(c), nm0 = addM(curYM(), 1), nextM = cm.by[nm0] ? nm0 : cm.months[0], nx = cm.by[nextM];
   const nextTotal = nx.inst + nx.bill + nx.rec + nx.loan;
   const bud = Object.entries(db.budgets).filter(([, v]) => v > 0);
   const catAll = byCat(P.cur);
@@ -2794,7 +2888,7 @@ function viewInicio(c){
   const maxCat = cats[0]?.[1] || 1;
   const catHtml = cats.length ? `<ul class="rows">${cats.map(([k, v]) => {
     const b = budOf(k), pv = catPrev[k] || 0, d = pv ? (v - pv) / pv * 100 : null, subs = subsTxt(S.variable, k);
-    return `<li><button class="crow crow-btn" type="button" data-gocat="${esc(goCat(k))}" title="Ver as compras de ${esc(k)}"><span class="dot" style="background:${catColor(k)}"></span><span class="nm">${esc(k)}</span><span class="am">${money(v)} ${ic('right', 'i chev')}</span>
+    return `<li><button class="crow crow-btn" type="button" data-gocat="${esc(goCat(k))}" data-gokind="day" title="Ver as compras de ${esc(k)}"><span class="dot" style="background:${catColor(k)}"></span><span class="nm">${esc(k)}</span><span class="am">${money(v)} ${ic('right', 'i chev')}</span>
       ${b ? budBar(v, b, P) : `<span class="progress thin"><span style="width:${(v / maxCat * 100).toFixed(1)}%;background:${catColor(k)}"></span></span>`}
       <span class="ft"><span>${b ? `meta ${money0(b)} · ${Math.round(v / b * 100)}%` : `${Math.round(v / (S.varTotal || 1) * 100)}% do dia a dia`}</span><span>${d == null ? '' : `<span class="delta ${d > 0.5 ? 'bad' : d < -0.5 ? 'good' : ''}">${pctTxt(d)}</span> vs ${esc(prevName)}`}</span></span>${subs ? `<span class="ft subs"><span>${subs}</span></span>` : ''}</button></li>`;
   }).join('')}${rest.length ? `<li><button class="crow crow-btn" type="button" data-action="catsall" title="Mostrar todas"><span class="dot" style="background:var(--line)"></span><span class="nm muted">Outros ${rest.length} ${grouped() ? 'grupos' : 'categorias'}<small class="crow-more">${esc(rest.slice(0, 3).map(([k]) => k).join(', '))}${rest.length > 3 ? '…' : ''}</small></span><span class="am">${money(restTotal)} ${ic('chevDown', 'i chev')}</span></button></li>` : showAll ? `<li><button class="crow crow-btn" type="button" data-action="catsall"><span class="dot" style="background:transparent"></span><span class="nm muted">Mostrar só as 6 maiores</span><span class="am">${ic('chevUp', 'i chev')}</span></button></li>` : ''}</ul>` : `<p class="empty">Nenhum gasto do dia a dia neste mês.</p>`;
@@ -3044,7 +3138,7 @@ function heroHtml(P, nextTotal){
 function incRowHtml(kind, x = {}){
   const src = kind === 'src' || kind === 'out', nm = kind === 'out' ? 'outName' : src ? 'srcName' : 'exDesc', am = kind === 'out' ? 'outAmt' : src ? 'srcAmt' : 'exAmt';
   return `<div class="exrow"><input name="${nm}" placeholder="${kind === 'out' ? 'Ex.: Aluguel recebido em dinheiro, pensão' : src ? 'Ex.: Salário, Aluguel recebido' : 'Ex.: 13º salário, freela'}" value="${esc(x.name || x.desc || '')}" aria-label="Nome">
-    ${src ? `<input type="hidden" name="${kind === 'out' ? 'outSince' : 'srcSince'}" value="${esc(x.since || (x.name || x.amount ? (kind === 'out' ? '2026-12' : '*') : ''))}">` : ''}<input name="${am}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="R$" value="${x.amount || ''}" aria-label="Valor">
+    ${src ? `<input type="hidden" name="${kind === 'out' ? 'outSince' : 'srcSince'}" value="${esc(x.since || (x.name || x.amount ? (kind === 'out' ? '2026-12' : '*') : ''))}">` : ''}<input name="${am}" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" placeholder="R$" value="${numIn(x.amount)}" aria-label="Valor">
     <button class="btn ghost icon" type="button" data-action="delex" aria-label="Remover">×</button></div>`;
 }
 function openIncome(){
@@ -3235,7 +3329,7 @@ function viewOrcamento(c){
     </div>` : `<p class="empty" style="text-align:left;padding:4px 0">Você ainda não tem metas. Toque em <b>Sugerir pela média de 6 meses</b> ou preencha o valor de cada categoria abaixo.</p>`}
   </section>`;
   const sub = k => `${esc(cap(mName(addM(ym, -1)).slice(0, 3)))} ${money0(prev[k] || 0)} · média ${nAvg || 6} meses ${money0(avg6[k] || 0)}`;
-  const moneyIn = (k, b) => `<label class="money-in"><span>R$</span><span class="sr">Meta para ${esc(k)}</span><input type="number" min="0" step="10" inputmode="decimal" placeholder="0" data-budget="${esc(k)}" value="${b || ''}"></label>`;
+  const moneyIn = (k, b) => `<label class="money-in"><span>R$</span><span class="sr">Meta para ${esc(k)}</span><input type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" placeholder="0" data-budget="${esc(k)}" value="${numIn(b)}"></label>`;
   const rows = bud.map(k => {
     const v = now[k] || 0, b = db.budgets[k], pct = v / b * 100;
     return `<li class="brow">
@@ -3256,7 +3350,7 @@ function viewOrcamento(c){
   h += panel('Metas por categoria', `${bud.length ? `<ul class="rows">${rows}</ul>` : '<p class="empty">Nenhuma categoria com meta. Use a sugestão pela média ou adicione abaixo.</p>'}
     <div class="addbud">
       <label class="grow"><span class="sr">Categoria</span><select id="addCat"><option value="">Escolha uma categoria…</option>${options.map(k => `<option>${esc(k)}</option>`).join('')}</select></label>
-      <label class="money-in"><span>R$</span><span class="sr">Valor da meta</span><input id="addVal" type="number" min="0" step="10" inputmode="decimal" placeholder="valor"></label>
+      <label class="money-in"><span>R$</span><span class="sr">Valor da meta</span><input id="addVal" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" placeholder="valor"></label>
       <button class="btn" type="button" data-action="addcat">${ic('plus')}Adicionar meta</button>
     </div>
     ${noBud.length ? `<details class="nobud" ${ui.showNoBud ? 'open' : ''}><summary>Categorias sem meta (${noBud.length}) <small>· ${money0(unbudgeted)} gastos em ${esc(mName(ym))}</small></summary><ul class="nb-list">${noBudRows}</ul></details>` : ''}`,
@@ -3660,7 +3754,9 @@ function viewFaturas(c){
     const net = l => sum(l.filter(t => t.kind === 'out')) - sum(l.filter(t => t.kind === 'in'));
     cmpCur = net(list); cmpPrev = net(inBill(addM(key, -1)).filter(t => t.date <= plusDays(prevStart, elapsed)));
     cmpTxt = `vs o mesmo ponto da fatura de ${esc(mName(addM(key, -1)))}`;
-    const toClose = Math.max(0, daysUntil(close)), rate = elapsed >= 5 ? cmpCur / elapsed : prevTotal / 30;
+    const toClose = Math.max(0, daysUntil(close)), once = l => Math.max(0, net(l.filter(t => !(t.instT > 1))));
+    // O ritmo é o das compras à vista: as parcelas já estão no total e não se repetem dentro da mesma fatura.
+    const rate = elapsed >= 5 ? once(list) / elapsed : once(inBill(addM(key, -1))) / 30;
     if (toClose > 0) projClose = total + rate * toClose;
   }
   const official = (data?.bills?.[card.id] || []).find(b => ymOf(b.due) === key);
@@ -3825,9 +3921,9 @@ function openGoal(id, preset = {}){
   const g = (db.goals || []).find(x => x.id === id) || { name: preset.name || '', target: preset.target || '', deadline: preset.deadline || '' };
   modal(`<h2>${id ? 'Editar objetivo' : 'Novo objetivo'}</h2>
     <label>Nome<input name="name" required value="${esc(g.name)}" placeholder="Ex.: Reserva de emergência, Viagem, Carro novo" autofocus></label>
-    <div class="cols"><label>Valor da meta (R$)<input name="target" type="number" step="0.01" min="1" inputmode="decimal" required value="${g.target || ''}"></label>
+    <div class="cols"><label>Valor da meta (R$)<input name="target" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" required value="${numIn(g.target)}"></label>
     <label>Prazo (opcional)<input name="deadline" type="month" value="${esc(g.deadline ? g.deadline.slice(0, 7) : '')}"></label></div>
-    ${id ? '' : '<label>Já tenho guardado (R$, opcional)<input name="initial" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>'}
+    ${id ? '' : `<label>Já tenho guardado (R$, opcional)<input name="initial" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" placeholder="0,00"></label>`}
     <div class="dlg-actions">${id ? '<button class="link danger" type="submit" value="delete">Excluir objetivo</button>' : '<span></span>'}
       <div class="right"><button class="btn ghost" type="submit" value="cancel">Cancelar</button><button class="btn" type="submit" value="save">Salvar</button></div></div>`,
   (f, act) => {
@@ -3852,7 +3948,7 @@ function moveGoal(id, dir){
   const g = (db.goals || []).find(x => x.id === id); if (!g) return;
   const i = goalInfo(g);
   modal(`<h2>${dir > 0 ? 'Guardar em' : 'Retirar de'} “${esc(g.name)}”</h2><p class="hint">Guardado: ${money(i.saved)} de ${money(g.target)}</p>
-    <div class="cols"><label>Valor (R$)<input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${dir > 0 && i.monthly ? i.monthly.toFixed(2) : ''}" autofocus></label>
+    <div class="cols"><label>Valor (R$)<input name="amount" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" required value="${dir > 0 && i.monthly ? numIn(Math.round(i.monthly * 100) / 100) : ''}" autofocus></label>
     <label>Data<input name="date" type="date" required value="${today()}"></label></div>
     <label>Observação (opcional)<input name="note" placeholder="${dir > 0 ? 'Ex.: sobra de outubro' : 'Ex.: conserto do carro'}"></label>
     <div class="dlg-actions"><span></span><div class="right"><button class="btn ghost" type="submit" value="cancel">Cancelar</button><button class="btn" type="submit" value="save">${dir > 0 ? 'Guardar' : 'Retirar'}</button></div></div>`,
@@ -4094,7 +4190,7 @@ function renameCategory(old, nu){
 /* ---------- Dividir uma compra ---------- */
 function splitRowHtml(cat = '', amt = ''){
   return `<div class="exrow"><select name="splitCat" aria-label="Categoria">${catOptions(cat)}</select>
-    <input name="splitAmt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="R$" value="${amt}" aria-label="Valor">
+    <input name="splitAmt" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" placeholder="R$" value="${numIn(amt)}" aria-label="Valor">
     <button class="btn ghost icon" type="button" data-action="delex" aria-label="Remover">×</button></div>`;
 }
 
@@ -4149,7 +4245,7 @@ function openTx(id){
 }
 function manualFields(t = {}){
   return `<label>Descrição<input name="desc" required value="${esc(t.desc || '')}" autofocus></label>
-    <div class="cols"><label>Valor (R$)<input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${t.amount || ''}"></label>
+    <div class="cols"><label>Valor (R$)<input name="amount" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" required value="${numIn(t.amount)}"></label>
     <label>Data<input name="date" type="date" required value="${esc(t.date || today())}"></label></div>
     <div class="cols"><label>Tipo<select name="kind"><option value="out" ${t.kind !== 'in' ? 'selected' : ''}>Gasto</option><option value="in" ${t.kind === 'in' ? 'selected' : ''}>Entrada</option></select></label>
     <label>Forma de pagamento<select name="method">${['Pix','Dinheiro','Débito','Boleto','Outro'].map(m => `<option ${m === t.method ? 'selected' : ''}>${m}</option>`).join('')}</select></label></div>`;
@@ -4174,12 +4270,12 @@ function openLoan(id){
     <label>Tipo<select name="dir"><option value="tomei" ${l.dir === 'tomei' ? 'selected' : ''}>Peguei emprestado (eu devo)</option><option value="concedi" ${l.dir === 'concedi' ? 'selected' : ''}>Emprestei para alguém (me devem)</option></select></label>
     <label>Descrição<input name="desc" value="${esc(l.desc || '')}" placeholder="Ex.: Empréstimo pessoal, Financiamento do carro" autofocus></label>
     <label>Banco ou pessoa<input name="who" value="${esc(l.who || '')}" required placeholder="Ex.: Banco X, Maria"></label>
-    <div class="cols"><label>Valor ${'recebido/emprestado'} (R$)<input name="principal" type="number" step="0.01" min="0" inputmode="decimal" required value="${l.principal || ''}"></label>
+    <div class="cols"><label>Valor ${'recebido/emprestado'} (R$)<input name="principal" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" required value="${numIn(l.principal)}"></label>
     <label>Mês do contrato<input name="start" type="month" value="${esc((l.start || today()).slice(0, 7))}"></label></div>
     <div class="cols"><label>Número de parcelas<input name="n" type="number" min="0" step="1" inputmode="numeric" value="${l.n || ''}" placeholder="0 se não houver"></label>
-    <label>Valor da parcela (R$)<input name="value" type="number" step="0.01" min="0" inputmode="decimal" value="${l.value || ''}"></label></div>
+    <label>Valor da parcela (R$)<input name="value" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" value="${numIn(l.value)}"></label></div>
     <div class="cols"><label>Mês do 1º vencimento<input name="first" type="month" value="${esc((l.first || '').slice(0, 7))}"></label>
-    <label>Taxa de juros (% ao mês, opcional)<input name="rate" type="number" step="0.01" min="0" inputmode="decimal" value="${l.rate || ''}"></label></div>
+    <label>Taxa de juros (% ao mês, opcional)<input name="rate" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" value="${numIn(l.rate)}"></label></div>
     <label>Observações<textarea name="note">${esc(l.note || '')}</textarea></label>
     ${!id ? '<label>Já pagas/recebidas (parcelas)<input name="already" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>' : ''}
     <div class="dlg-actions">${id ? '<button class="link danger" type="submit" value="delete">Excluir empréstimo</button>' : '<span></span>'}
@@ -4206,7 +4302,7 @@ function payLoan(id){
   const l = db.loans.find(x => x.id === id); if (!l) return;
   const i = loanInfo(l);
   modal(`<h2>Registrar ${l.dir === 'tomei' ? 'pagamento' : 'recebimento'}</h2><p class="hint">${esc(l.desc || l.who)} · restam ${money(i.left)}</p>
-    <div class="cols"><label>Valor (R$)<input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${(i.value && i.value <= i.left ? i.value : i.left).toFixed(2)}" autofocus></label>
+    <div class="cols"><label>Valor (R$)<input name="amount" type="text" inputmode="decimal" pattern="${MONEY_PAT}" autocomplete="off" required value="${numIn(Math.round((i.value && i.value <= i.left ? i.value : i.left) * 100) / 100)}" autofocus></label>
     <label>Mês da parcela<input name="date" type="month" required value="${(i.next || today()).slice(0, 7)}"></label></div>
     <div class="dlg-actions"><span></span><div class="right"><button class="btn ghost" type="submit" value="cancel">Cancelar</button><button class="btn" type="submit" value="save">Registrar</button></div></div>`,
   f => {
@@ -4362,10 +4458,10 @@ addEventListener('scroll', () => { if (matchMedia('(hover: hover)').matches) hid
 
 /* ---------- Eventos ---------- */
 document.addEventListener('click', e => {
-  const gk = e.target.closest('[data-gokind]');
+  const gk = e.target.closest('[data-gokind]:not([data-gocat])');
   if (gk) { ui.kind = gk.dataset.gokind; ui.cat = 'all'; ui.q = ''; location.hash = '#/transacoes'; return; }
   const go = e.target.closest('[data-gocat],[data-goq]');
-  if (go) { ui.cat = go.dataset.gocat || 'all'; ui.q = go.dataset.goq || ''; ui.kind = 'spend'; if (ui.view === 'transacoes') { render(); scrollTo(0, 0); } else location.hash = '#/transacoes'; return; }
+  if (go) { ui.cat = go.dataset.gocat || 'all'; ui.q = go.dataset.goq || ''; ui.kind = go.dataset.gokind || 'spend'; if (ui.view === 'transacoes') { render(); scrollTo(0, 0); } else location.hash = '#/transacoes'; return; }
   const tx = e.target.closest('[data-tx]');
   if (tx) { openTx(tx.dataset.tx); return; }
   const b = e.target.closest('button[data-action]'); if (!b) return;
@@ -4466,19 +4562,41 @@ document.addEventListener('submit', e => {
   else if (f.matches?.('form[data-onb="keys"]')) { e.preventDefault(); submitOnbKeys(f); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'addVal') document.querySelector('[data-action=addcat]')?.click(); });
-document.addEventListener('change', e => {
+// Redesenha a tela e devolve o foco ao mesmo elemento (campo ou botão, reconhecido pelos data-*), com o que já tiver digitado.
+function renderKeepFocus(){
+  const a = document.activeElement, id = x => x.tagName + JSON.stringify(x.dataset), k = a?.dataset && Object.keys(a.dataset).length ? id(a) : '', v = a?.value;
+  render(); if (!k || a.isConnected) return;
+  const el = [...document.querySelectorAll(a.tagName)].find(x => id(x) === k); if (!el) return;
+  el.focus(); if (el.dataset.budget) { if (el.value !== v) el.value = v; el.select(); }
+}
+// Outra aba (ou o app instalado) gravou ajustes ou dados: esta aba passa a usar o que foi gravado. Sem isso, a
+// próxima alteração feita aqui apagava a de lá.
+let storageTimer = null;
+function onStorage(e){
+  if (!e.key || e.newValue == null) return;
+  const k = Object.keys(K).find(x => K[x] === e.key);
+  if (DB_KEYS.includes(k)) db[k] = store.get(K[k], loadDbDefaults()[k]);
+  else if (k === 'cfg') cfg = store.get(K.cfg, null);
+  else if (k === 'cache') { if (busy) return; data = store.get(K.cache, null); }
+  else return;
+  clearTimeout(storageTimer); storageTimer = setTimeout(renderKeepFocus, 150);
+}
+addEventListener('storage', onStorage);
+function onChange(e){
   const el = e.target;
-  if (el.dataset.budget) {
+  if (el.dataset.action === 'markpaid') togglePaid(el.dataset.id, el.dataset.key);
+  else if (el.dataset.budget) {
     const v = num(el.value);
     if (v > 0) db.budgets[el.dataset.budget] = v; else delete db.budgets[el.dataset.budget];
-    saveDb('budgets'); render();
+    saveDb('budgets'); setTimeout(renderKeepFocus, 0);   // depois que o Tab chegar ao próximo campo
   } else if (el.classList.contains('swatch')) { el.style.setProperty('--k', `var(--k${el.value})`); }
   else if (el.dataset.notify) { const n = db.notify ||= {}; n[el.dataset.notify] = el.type === 'checkbox' ? el.checked : +el.value; saveDb('notify'); render(); }
   else if (el.id === 'cardTheme' || el.id === 'cardNet') previewCard();
   else if (el.id === 'incMode') { $('#incAuto').hidden = el.value !== 'auto'; $('#incManual').hidden = el.value === 'auto'; }
   else if (el.dataset.filter === 'card') { ui.card = el.value; render(); }
   else if (el.dataset.filter === 'cat' || el.dataset.filter === 'kind') { ui[el.dataset.filter] = el.value; $('#txList').innerHTML = txListHtml(context()); }
-});
+}
+document.addEventListener('change', onChange);
 document.addEventListener('toggle', e => { if (e.target.classList?.contains('nobud')) ui.showNoBud = e.target.open; }, true);
 document.addEventListener('input', e => {
   if (e.target.id === 'cardName') { previewCard(); return; }
