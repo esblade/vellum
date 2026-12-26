@@ -692,11 +692,11 @@ test('painel do mês atual: uma resposta só, a partir do dinheiro na conta, e a
   // saldo 2.000 − fatura 1.000 = sobra 1.000 (o orçamento, que daria 9.000, não compete com o número principal)
   assert.match(txt, /Sobra na conta até [^R]+R\$\s?1\.000,00/);
   // a conta parte da renda: 10.000 − 1.000 de gastos − 8.000 (a conta estava em −8.000 antes do salário) = 1.000
-  assert.match(txt, /Renda de \S+\s*R\$\s?10\.000,00[\s\S]*?Gastos de \S+\s*R\$\s?1\.000,00[\s\S]*?começou com a conta negativa[\s\S]*?R\$\s?8\.000,00[\s\S]*?Sobra na conta\s*R\$\s?1\.000,00/);
+  assert.match(txt, /Renda de \S+\s*R\$\s?10\.000,00[\s\S]*?Gastos de \S+\s*−R\$\s?1\.000,00[\s\S]*?começou com a conta negativa[\s\S]*?−R\$\s?8\.000,00[\s\S]*?Sobra na conta\s*R\$\s?1\.000,00/);
   assert.doesNotMatch(txt, /Vale o menor|Sobra pelo orçamento|Renda recebida|Pela renda/);
-  assert.match(txt, /Faturas a pagar até [^:]+:\s*Cartão R\$\s?1\.000/);
+  assert.match(txt, /Faturas até [^R]+Cartão\s*vence [^R]+R\$\s?1\.000,00/);
   // linha do mês: gastos de R$ 1.000 de R$ 10.000 de renda
-  assert.match(txt, /\S+:\s*10%\s*da renda já gasto/);
+  assert.match(txt, /Já gastou\s*R\$\s?1\.000\s*de\s*R\$\s?10\.000\s*da renda de \S+\s*\(10%\)/);
 });
 
 test('dinheiro real: fatura que vence depois do fim do mês não sai do saldo de agora; fatura paga pela conta conta como paga', () => {
@@ -918,8 +918,8 @@ test('painel: fatura marcada como paga continua na lista, marcada, e sai da cont
   app.run(`db.cardPrefs = { c1: { paid: [billKeyFor(today(), context().cards[0])] } }`);
   const h = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`), txt = h.replace(/<[^>]+>/g, ' ');
   assert.match(h, /type="checkbox" data-action="markpaid"[^>]*checked/);
-  assert.match(txt, /Já pagas:\s*Cartão/);
-  assert.doesNotMatch(txt, /Faturas a pagar/);
+  assert.match(txt, /Cartão\s*paga\s*R\$\s?1\.000,00/);
+  assert.match(h, /class="hf-bill paid"/);
   assert.match(txt, /Sobra na conta\s*R\$\s?2\.000,00/);
   app.run(`db.cardPrefs = {}`);
 });
@@ -1122,7 +1122,7 @@ test('painel: explica por que a conta tem menos do que sobra da renda (faturas �
   assert.equal(Math.round(Bg.other), 0);
   const txt = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
   // tudo na conta, sem frase: renda − gastos − compras do mês passado nas faturas − saldo negativo do começo = sobra
-  assert.match(txt, /Renda de \S+\s*R\$\s?5\.000,00[\s\S]*?Gastos de \S+\s*R\$\s?500,00[\s\S]*?Compras de \S+ nas faturas de agora[\s\S]*?R\$\s?3\.000,00[\s\S]*?começou com a conta negativa[\s\S]*?R\$\s?200,00[\s\S]*?Sobra na conta\s*R\$\s?1\.300,00/);
+  assert.match(txt, /Renda de \S+\s*R\$\s?5\.000,00[\s\S]*?Gastos de \S+\s*−R\$\s?500,00[\s\S]*?Compras de \S+ nas faturas de agora[\s\S]*?−R\$\s?3\.000,00[\s\S]*?começou com a conta negativa[\s\S]*?−R\$\s?200,00[\s\S]*?Sobra na conta\s*R\$\s?1\.300,00/);
   assert.doesNotMatch(txt, /Pela renda|Outros/);
   assert.equal((txt.match(/Sobra na conta\s*R\$/g) || []).length, 1);
 });
