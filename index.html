@@ -3427,20 +3427,21 @@ function cardBillsCalc(card){
     const prev = addM(k, -1), off = official(prev);
     if (depth <= 0 || k > open || (prev <= minKey && !off)) return none;
     const pd = billDates(prev, card); if (daysUntil(pd.due) >= 0) return none;
-    if (markedPaid(card, prev)) return none;
+    // Marcada como paga: nada ficou devendo dela, mas o que você pagou a mais (adiantado) ainda abate esta fatura.
+    const paidMark = markedPaid(card, prev);
     // Pagamentos do dia do fechamento em diante (quem paga no dia em que a fatura fecha está pagando ela), até a véspera do fechamento seguinte.
     const prevTotal = off ? off.total : totalOf(prev) + carryDetail(prev, depth - 1).v;
     const win = pays.filter(t => t.date >= pd.close && t.date < billDates(k, card).close);
     if (win.length) {
       const c = prevTotal - sum(win);
-      if (Math.abs(c) < 1 || (c < 0 && !off)) return none;
+      if (Math.abs(c) < 1 || (c < 0 && !off) || (c > 0 && paidMark)) return none;
       const v = c > 0 && k === open ? Math.min(c, carryCap()) : c;
       return v < 1 && c > 0 ? none : { v, how: 'pay', paid: sum(win), prevTotal };
     }
     // O banco não mandou o pagamento nos lançamentos (ex.: Sam's/Carrefour). Usa o saldo em aberto:
     // saldo − compras desta fatura em diante = o que ficou da anterior. Só com o valor oficial da anterior,
     // cartão sem parcelas e resultado entre R$ 1 e o valor da anterior.
-    if (off && noInst && card.outstanding != null) {
+    if (off && noInst && !paidMark && card.outstanding != null) {
       let after = 0; for (let j = k; j <= open; j = addM(j, 1)) after += totalOf(j);
       const r = card.outstanding - after;
       if (r > 1 && r <= off.total + 1) return { v: r, how: 'balance', paid: off.total - r, prevTotal: off.total };

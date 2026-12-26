@@ -8,6 +8,7 @@ Para lançar uma versão nova, escreva um item no topo desta lista: o número qu
 - Corrigido: o saldo que "ficou da fatura anterior" (pagamento parcial) não entra mais quando você marcou a anterior como paga, e nunca passa do que o banco informa como limite em uso no cartão menos o que já está nas faturas. Antes, um pagamento feito por outro meio podia virar milhares de reais a mais na fatura atual.
 - Corrigido: a tela Faturas abre na primeira fatura que ainda vai vencer. Depois do vencimento da fatura do mês (ex.: 26/12, com a de dezembro vencida em 9/12), ela abre na de janeiro.
 - Corrigido: em Parcelas e assinaturas, o mês da fatura aberta (ainda não paga) não contava as parcelas já lançadas nela, e por isso parecia menor que o mês seguinte. O gráfico agora usa o mês do vencimento, como as faturas.
+- Corrigido: o pagamento feito no dia do fechamento contava para a fatura errada. Pagar a fatura de dezembro no dia em que ela fechou fazia o app achar que ela ficou quase toda em aberto e somar o valor dela de novo na de janeiro. Agora ele quita a fatura que fechou, e o que você pagou depois (adiantado) abate a próxima, mesmo com a anterior marcada como paga.
 - Testes: rodam com um relógio fixo, para não dependerem do dia em que são executados.
 
 ## 1.20.8 — 04/12/2026
