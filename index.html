@@ -3427,7 +3427,8 @@ function cardBillsCalc(card){
   const byBill = new Map(); for (const t of all) { const k = txBill(t, card); (byBill.get(k) || byBill.set(k, []).get(k)).push(t); }
   const inBill = k => (byBill.get(k) || []).slice();
   const instAll = installmentsAll({ T: all, card });
-  const projected = k => instAll.flatMap(p => { const d = diffM(p.base, k); return d >= 1 && d <= p.t.instT - p.t.instN ? [{ ...p, n: p.t.instN + d }] : []; });
+  // Só nas faturas que ainda não fecharam: nas fechadas, as parcelas que o banco lançou são as que valem.
+  const projected = k => k < open ? [] : instAll.flatMap(p => { const d = diffM(p.base, k); return d >= 1 && d <= p.t.instT - p.t.instN ? [{ ...p, n: p.t.instN + d }] : []; });
   const net = l => sum(l.filter(t => t.kind === 'out')) - sum(l.filter(t => t.kind === 'in'));
   const totals = new Map();
   const totalOf = k => { if (!totals.has(k)) totals.set(k, net(byBill.get(k) || []) + projected(k).reduce((s, p) => s + p.value, 0)); return totals.get(k); };

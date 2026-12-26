@@ -1066,3 +1066,15 @@ test('compra parcelada estornada: as parcelas seguintes não são cobradas nem p
   assert.equal(Math.round(r.fev * 100) / 100, 39.52);   // 3/3 da outra loja
   assert.equal(app.run(`allTx().find(t => t.id === 'm2').ignored`), true);
 });
+
+test('fatura já fechada não recebe parcela prevista: vale o que o banco lançou', () => {
+  // relógio dos testes: 3/12/2026. Fatura de dezembro fechou em 2/12 (vence 9/12); aberta é a de janeiro.
+  setCard({ close: '2026-12-02', due: '2026-12-09' }, [
+    { id: 'x1', cardId: 'c1', date: '2026-10-05', desc: 'Loja Exemplo 1/3', category: 'Compras', amount: 80, kind: 'out', instN: 1, instT: 3, billMonth: '2026-11' }
+    // a 2/3 não veio na fatura de dezembro (ex.: compra cancelada): não inventa
+  ]);
+  const r = plain(app.run(`(() => { const B = cardBills(context().cards[0]); return { open: B.open, dez: B.totalOf('2026-12'), jan: B.totalOf('2027-01') }; })()`));
+  assert.equal(r.open, '2027-01');
+  assert.equal(r.dez, 0);
+  assert.equal(r.jan, 80);   // a 3/3 ainda é prevista na fatura aberta
+});
