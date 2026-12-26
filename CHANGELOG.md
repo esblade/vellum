@@ -2,6 +2,10 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.5 — 26/12/2026
+
+- Visão geral: o painel ficou dividido em duas colunas de tamanho parecido. A lista das faturas do período (com a caixinha de paga) foi para a esquerda, debaixo do número principal; a conta fica sozinha à direita.
+
 ## 1.21.4 — 26/12/2026
 
 - Visão geral: na conta do painel, o sinal fica junto do valor, à direita (−R$ 500,00 em vermelho claro, +R$ 20,00 em verde), em vez de antes do nome.
