@@ -1244,6 +1244,8 @@ let syncState = { status:'off', msg:'' };
 let pushTimer = null;
 const cloudOn = () => !!(SUPABASE.url && SUPABASE.anonKey && window.supabase);
 const ACCESS_KEY = 'cartoes.acesso';
+const OWNER_KEY = 'cartoes.dono';   // id da conta dona dos dados guardados neste aparelho
+let authGen = 0;                    // muda a cada saída/troca de conta: buscas em andamento não gravam por cima
 const canSync = () => !!sb && !!user && access === 'ok';
 
 // Cada item (renda, metas, empréstimos...) guarda quando foi alterado; na nuvem vale o mais novo de cada um.
@@ -1426,7 +1428,13 @@ async function initCloud(){
   sb.auth.onAuthStateChange((event, s2) => {
     const before = user?.id; user = s2?.user || null;
     if (event === 'SIGNED_IN' && user && user.id !== before) afterLogin();
-    if (event === 'SIGNED_OUT') { user = null; access = 'unknown'; render(); }
+    if (event === 'SIGNED_OUT') {
+      // Saiu em outra aba ou a sessão expirou: a memória volta ao que está guardado (vazio, se a outra aba limpou).
+      authGen++; user = null; access = 'unknown';
+      cfg = store.get(K.cfg, null); data = store.get(K.cache, null); db = loadDb(); newIds = new Set(); lastError = '';
+      dirty.clear(); for (const k of store.get(K.meta + '.dirty', [])) dirty.add(k);
+      render();
+    }
     if (event === 'PASSWORD_RECOVERY') setTimeout(askNewPassword, 300);
     if (event === 'SIGNED_IN') { authMsg = null; authMode = 'login'; }
   });
@@ -1436,22 +1444,39 @@ async function login(){
   const { error } = await sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.origin + location.pathname, queryParams:{ prompt:'select_account' } } });
   if (error) toast('Não foi possível abrir o login do Google: ' + error.message);
 }
+// Apaga deste aparelho tudo o que é da conta (dados, chaves, pendências); as preferências de tela ficam.
+function wipeLocal(){
+  authGen++;
+  for (const k of Object.keys(K)) if (k !== 'prefs') store.del(K[k]);
+  store.del(K.meta + '.dirty'); dirty.clear(); store.del(LOCK_KEY); store.del(ONB_KEY); store.del(ACCESS_KEY); store.del(OWNER_KEY);
+  cfg = null; data = null; db = loadDb(); newIds = new Set(); lastError = ''; locked = false;
+}
 async function logout(skipConfirm){
   if (!skipConfirm && !confirm('Sair da conta neste aparelho? Os dados continuam salvos na sua conta.')) return;
   clearTimeout(pushTimer);
   if (canSync() && dirty.size) await pushNow();
+  if (!skipConfirm && dirty.size && !confirm('Algumas alterações ainda não foram enviadas para a sua conta (sem internet?). Se sair agora, elas se perdem. Sair mesmo assim?')) return;
+  // Os avisos deste aparelho são da conta que está saindo: desliga antes, enquanto ainda há permissão para apagar.
+  try { const sub = await currentSub(); if (sub) { await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); } } catch {}
   await sb.auth.signOut();
-  for (const k of Object.keys(K)) if (k !== 'prefs') store.del(K[k]);
-  store.del(K.meta + '.dirty'); dirty.clear(); store.del(LOCK_KEY); store.del(ONB_KEY); store.del(ACCESS_KEY);
-  user = null; access = 'unknown'; cfg = null; data = null; db = loadDb(); newIds = new Set(); lastError = ''; locked = false;
+  wipeLocal();
+  user = null; access = 'unknown';
   if (cfgOpen()) location.hash = '#/inicio'; render(); toast('Você saiu da conta.');
 }
 async function afterLogin(){
+  // Dados guardados de outra conta neste aparelho não passam para esta.
+  const owner = store.get(OWNER_KEY, null);
+  if (owner && owner !== user.id) wipeLocal();
+  store.set(OWNER_KEY, user.id);
+  const g = authGen;
   if (!await checkAccess()) { render(); return; }
+  if (g !== authGen) return;
   await pullSync();
+  if (g !== authGen) return;
   if (cfgOpen()) fillCfg();
   render();   // já mostra o app com os ajustes da conta; as transações chegam em seguida
   const local = store.get(K.cache, null), cloud = await loadCloudData();
+  if (g !== authGen) return;
   cloudEmpty = !cloud;
   const t = d => d?.syncedAt ? new Date(d.syncedAt).getTime() : 0;
   data = cloud && t(cloud) >= t(local) ? cloud : (local || cloud || data);
@@ -1967,6 +1992,7 @@ async function sync(){
   if (!cfg) { openCfg(); return; }
   if (busy) return;
   busy = true; render();
+  const g = authGen;
   try {
     const now = new Date();
     const to = iso(now);
@@ -2034,6 +2060,7 @@ async function sync(){
     }
     // Nada veio de nenhuma conexão: não troca os dados salvos por uma lista vazia.
     if (!cards.length && !banks.length) throw new Error('Nenhum cartão ou conta encontrado. Os dados salvos foram mantidos. O que veio de cada conexão: ' + found.join('; ') + '.');
+    if (g !== authGen) return;   // a conta mudou durante a busca: não grava nada
     const cardIds = new Set([...cards, ...banks].map(c => c.id));
     stale.push(...prev.filter(t => !cardIds.has(t.cardId)).map(t => t.id));
     data = { cards, banks, tx, bills, syncedAt: new Date().toISOString() };
@@ -2206,9 +2233,13 @@ function markRefundedInstallments(list){
   if (!inst.length) return;
   const refunds = list.filter(t => t.kind === 'in' && t.acct !== 'bank' && t.cardId !== 'manual' && !t.isPayment && !t.ignored &&
     /\b(estorno|cancelamento|devolucao)\b/.test(t.key)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  // Palavras que identificam a loja ("ESTORNO AMAZON MKTP" -> amazon, mktp). "Estorno de compra" não tem nenhuma.
+  const shop = k => String(k || '').replace(/\b(estorno|estornad[ao]|cancelamento|cancelad[ao]|devolucao|compra|credito|ajuste|parcial|total|referente|ref|parc|parcela)\b/g, ' ')
+    .replace(/\d+\s*\/\s*\d+/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w));
   const used = new Set();
   for (const r of refunds) {
-    const cand = inst.filter(t => t.cardId === r.cardId && Math.abs(t.amount - r.amount) <= 0.1 && t.date <= r.date && dayDiff(r.date, t.date) <= 60 && !used.has(t.key + '|' + t.instT + '|' + t.cardId + '|' + t.amount.toFixed(1)))
+    const rw = shop(r.key);
+    const cand = inst.filter(t => t.cardId === r.cardId && Math.abs(t.amount - r.amount) <= 0.1 && (!rw.length || shop(t.key).some(w => rw.includes(w))) && t.date <= r.date && dayDiff(r.date, t.date) <= 60 && !used.has(t.key + '|' + t.instT + '|' + t.cardId + '|' + t.amount.toFixed(1)))
       .sort((a, b) => a.date > b.date ? -1 : a.date < b.date ? 1 : 0);
     const hit = cand[0]; if (!hit) continue;
     used.add(hit.key + '|' + hit.instT + '|' + hit.cardId + '|' + hit.amount.toFixed(1));

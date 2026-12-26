@@ -1214,3 +1214,34 @@ test('valores digitados no formato brasileiro', () => {
   for (const ok of ['1.500', '1.234,56', 'R$ 99,90', '12.5']) assert.ok(re.test(ok), ok);
   for (const bad of ['abc', 'R$', '1,5x']) assert.ok(!re.test(bad), bad);
 });
+
+test('estorno com nome de loja só cancela parcelado da mesma loja', () => {
+  const base = [
+    { id: 'p1', cardId: 'c1', date: day(40), desc: 'MAGAZINE EXEMPLO 1/10', category: 'Eletrônicos', amount: 99.9, kind: 'out', instN: 1, instT: 10 },
+    { id: 'p2', cardId: 'c1', date: day(10), desc: 'MAGAZINE EXEMPLO 2/10', category: 'Eletrônicos', amount: 99.9, kind: 'out', instN: 2, instT: 10 },
+    { id: 'v', cardId: 'c1', date: day(20), desc: 'LOJA ONLINE TESTE', category: 'Compras online', amount: 99.9, kind: 'out' }
+  ];
+  setData([...base, { id: 'e', cardId: 'c1', date: day(15), desc: 'ESTORNO LOJA ONLINE TESTE', category: 'Compras online', amount: 99.9, kind: 'in' }]);
+  assert.equal(cls('p2')[0].instCancelled, undefined);
+  assert.ok(!cls('p2')[0].ignored);
+  setData([...base, { id: 'e', cardId: 'c1', date: day(15), desc: 'ESTORNO MAGAZINE EXEMPLO', category: 'Eletrônicos', amount: 99.9, kind: 'in' }]);
+  assert.equal(cls('p2')[0].instCancelled, true);
+});
+
+test('troca de conta: dados guardados de outra conta não passam para a nova', async () => {
+  const keep = ['checkAccess', 'render', 'user'].map(n => [n, app.run(n)]);
+  app.set('render', () => {}); app.set('checkAccess', async () => false);
+  try {
+    setData([{ id: 'x', cardId: 'c1', date: day(1), desc: 'COMPRA', category: 'Outros', amount: 10, kind: 'out' }]);
+    app.run(`store.set(K.cache, data); store.set(K.cfg, { itemIds: ['i1'] }); cfg = store.get(K.cfg); store.set(OWNER_KEY, 'conta-a')`);
+    // mesma conta: nada é apagado
+    app.set('user', { id: 'conta-a' }); await app.run('afterLogin()');
+    assert.ok(app.run('data && cfg && store.get(K.cache)'));
+    // outra conta: memória e aparelho limpos, e o aparelho passa a ser da nova conta
+    app.set('user', { id: 'conta-b' }); await app.run('afterLogin()');
+    assert.equal(app.run('data'), null);
+    assert.equal(app.run('cfg'), null);
+    assert.equal(app.run('store.get(K.cache, null)'), null);
+    assert.equal(app.run('store.get(OWNER_KEY)'), 'conta-b');
+  } finally { for (const [n, v] of keep) app.set(n, v); app.run('store.del(OWNER_KEY)'); }
+});
