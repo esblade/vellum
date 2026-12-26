@@ -680,18 +680,22 @@ test('mandar para uma conta própria fora do app e trazer de volta não vira ren
   assert.equal(app.run(`incomeFor(curYM()).bankIn`), 5000);           // 3.000 + 5.000 recebidos − 3.000 que só foram e voltaram
 });
 
-test('Ainda dá para gastar nunca passa do dinheiro que existe de verdade', () => {
+test('painel do mês atual: uma resposta só, a partir do dinheiro na conta, e a conta que leva a ela', () => {
   const d = shift(0);
   setData([
     { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 10000, kind: 'in' },
     { id: 'm', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' }
   ], { cards: [{ id: 'c1', name: 'Cartão', close: shift(10), due: shift(17), limit: 9000, available: 5000 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
-  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
-  const txt = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
-  // pelo orçamento sobrariam 9.000 (10.000 − 1.000), mas na conta há 2.000 e a fatura aberta é de 1.000
-  assert.match(txt, /Vale o menor dos dois/);
-  assert.equal((txt.match(/Saldo nas contas/g) || []).length, 1);   // a conta do dinheiro aparece uma vez só
-  assert.match(txt, /Saldo nas contas\s*R\$\s?2\.000,00[\s\S]*?Fatura Cartão[\s\S]*?Ainda dá para gastar\s*R\$\s?1\.000,00/);
+  app.run(`db.income = { auto: true, months: {} }; db.cardPrefs = {}; ui.month = curYM(); ui.card = 'all'`);
+  const h = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`), txt = h.replace(/<[^>]+>/g, ' ');
+  assert.match(h, /class="hero cash"/);
+  // saldo 2.000 − fatura 1.000 = sobra 1.000 (o orçamento, que daria 9.000, não compete com o número principal)
+  assert.match(txt, /Sobra na conta até [^R]+R\$\s?1\.000,00/);
+  assert.match(txt, /Saldo nas contas\s*R\$\s?2\.000,00[\s\S]*?Fatura Cartão[\s\S]*?Sobra na conta\s*R\$\s?1\.000,00/);
+  assert.doesNotMatch(txt, /Vale o menor|Sobra pelo orçamento|Renda recebida/);
+  assert.equal((txt.match(/Saldo nas contas/g) || []).length, 1);
+  // linha do mês: gastos de R$ 1.000 de R$ 10.000 de renda
+  assert.match(txt, /Gastos de \S+:\s*R\$\s?1\.000,00\s*de\s*R\$\s?10\.000,00\s+de renda/);
 });
 
 test('dinheiro real: fatura que vence depois do fim do mês não sai do saldo de agora; fatura paga pela conta conta como paga', () => {
@@ -901,19 +905,21 @@ test('saque é gasto inteiro e depósito em dinheiro é entrada; transferência 
   assert.ok(app.run(`incomeFor(ui.month).bankList.some(t => t.id === 'dp')`));
 });
 
-test('o quadro do saldo aparece sempre no mês atual, mesmo quando é o orçamento que limita', () => {
+test('painel: fatura marcada como paga continua na lista, marcada, e sai da conta', () => {
   const d = shift(0);
   setData([
-    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
-    { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 6000, kind: 'out' }
-  ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 3000 }] });
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 10000, kind: 'in' },
+    { id: 'm', cardId: 'c1', date: d, desc: 'Mercado', category: 'Mercado', amount: 1000, kind: 'out' }
+  ], { cards: [{ id: 'c1', name: 'Cartão', close: shift(10), due: shift(17), limit: 9000, available: 5000 }], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 2000 }] });
   app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
-  const h = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`);
-  assert.match(h, /class="hero three"/);
-  const txt = h.replace(/<[^>]+>/g, ' ');
-  assert.match(txt, /Saldo nas contas\s*R\$\s?3\.000,00/);
-  assert.match(txt, /Sobra pelo saldo\s*R\$\s?3\.000,00/);
-  assert.match(txt, /o mês já passou da renda/);
+  const due = app.run(`billDates(billKeyFor(today(), context().cards[0]), context().cards[0]).due`);
+  if (app.run(`finEnd(curYM())`) < due) return;   // a fatura aberta só vence depois do fim do mês: nada a mostrar
+  app.run(`db.cardPrefs = { c1: { paid: [billKeyFor(today(), context().cards[0])] } }`);
+  const h = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`), txt = h.replace(/<[^>]+>/g, ' ');
+  assert.match(h, /type="checkbox" data-action="markpaid"[^>]*checked/);
+  assert.match(txt, /marcada como paga/);
+  assert.match(txt, /Sobra na conta\s*R\$\s?2\.000,00/);
+  app.run(`db.cardPrefs = {}`);
 });
 
 test('pagamento de empréstimo conta como conta fixa, não como dia a dia', () => {
@@ -929,26 +935,27 @@ test('pagamento de empréstimo conta como conta fixa, não como dia a dia', () =
   assert.ok(S.variable.includes('m'));
 });
 
-test('topo negativo: "Passou da renda" ou "Falta na conta", com o valor sem sinal de menos', () => {
+test('topo negativo: "Falta na conta" (com saldo) ou "Passou da renda" (sem saldo), com o valor sem sinal de menos', () => {
   const d = shift(0);
   const hero = () => app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
-  // orçamento limita: renda 5.000, gasto 6.000, saldo 3.000
-  setData([
-    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
-    { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 6000, kind: 'out' }
-  ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: 3000 }] });
-  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
-  let t = hero();
-  assert.match(t, /Passou da renda em \S+\s+R\$\s?1\.000,00/);
-  assert.doesNotMatch(t, /Ainda dá para gastar em/);
-  // saldo limita: renda 5.000, gasto 1.000, saldo −500
+  // com saldo: renda 5.000, gasto 1.000, saldo −500 → falta 500 na conta; o orçamento aparece só na linha do mês
   setData([
     { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
     { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 1000, kind: 'out' }
   ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: -500 }] });
   app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
+  let t = hero();
+  assert.match(t, /Falta na conta até [^R]+R\$\s?500,00/);
+  assert.match(t, /Falta na conta\s*−R\$\s?500,00/);
+  // sem saldo conhecido: vale o orçamento (renda 5.000, gasto 6.000)
+  setData([
+    { id: 's', cardId: 'b1', acct: 'bank', catRaw: 'Salary', date: d, desc: 'SALARIO', category: 'Salário', amount: 5000, kind: 'in' },
+    { id: 'm', cardId: 'b1', acct: 'bank', date: d, desc: 'MERCADO EXEMPLO', category: 'Mercado', amount: 6000, kind: 'out' }
+  ], { cards: [], banks: [{ id: 'b1', type: 'bank', name: 'Conta', balance: null }] });
+  app.run(`db.income = { auto: true, months: {} }; ui.month = curYM(); ui.card = 'all'`);
   t = hero();
-  assert.match(t, /Falta na conta em \S+\s+R\$\s?500,00/);
+  assert.match(t, /Passou da renda em \S+\s+R\$\s?1\.000,00/);
+  assert.doesNotMatch(t, /Ainda dá para gastar em/);
 });
 
 test('Relatórios: comparativo do mês em andamento usa o mês anterior inteiro', () => {
