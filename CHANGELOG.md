@@ -2,6 +2,11 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.2 — 26/12/2026
+
+- Visão geral: a explicação de por que falta na conta virou uma frase só, debaixo do número (ex.: "Pela renda de dezembro sobrariam R$ 1.000, mas as faturas até 9 de jan trazem R$ 2.000 de compras de novembro e o mês começou com a conta em −R$ 300."). Saiu a segunda conta, que repetia o resultado.
+- As faturas já marcadas como pagas saíram da conta do saldo e ficaram numa linha só embaixo ("Já pagas, fora da conta"), com a caixinha para desmarcar.
+
 ## 1.21.1 — 26/12/2026
 
 - Visão geral: quando falta (ou sobra menos) na conta do que sobra da renda do mês, o painel explica por quê, numa conta curta que fecha no número de cima: sobra da renda, menos o quanto as faturas do período passam do que você gastou no cartão no mês (são compras do mês anterior pagas agora), menos ou mais o saldo com que o mês começou, e outras diferenças. Aberta quando o painel diz que falta e a renda ainda tem sobra; fechada (só a pergunta) nos outros casos.

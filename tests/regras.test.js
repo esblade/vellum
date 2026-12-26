@@ -917,7 +917,8 @@ test('painel: fatura marcada como paga continua na lista, marcada, e sai da cont
   app.run(`db.cardPrefs = { c1: { paid: [billKeyFor(today(), context().cards[0])] } }`);
   const h = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`), txt = h.replace(/<[^>]+>/g, ' ');
   assert.match(h, /type="checkbox" data-action="markpaid"[^>]*checked/);
-  assert.match(txt, /marcada como paga/);
+  assert.match(txt, /Já pagas, fora da conta:\s*Cartão/);
+  assert.doesNotMatch(txt, /Fatura Cartão/);
   assert.match(txt, /Sobra na conta\s*R\$\s?2\.000,00/);
   app.run(`db.cardPrefs = {}`);
 });
@@ -1119,6 +1120,7 @@ test('painel: explica por que a conta tem menos do que sobra da renda (faturas �
   assert.equal(Math.round(Bg.startBal), -200);
   assert.equal(Math.round(Bg.other), 0);
   const txt = app.run(`(() => { const c = context(), P = monthPace(c, curYM()); return heroFree(P, splitMonth(c, curYM()), incomeFor(curYM()), c); })()`).replace(/<[^>]+>/g, ' ');
-  assert.match(txt, /Por que a conta tem menos do que sobra da renda\?/);
-  assert.match(txt, /Sobra da renda de \S+\s*R\$\s?4\.500,00[\s\S]*?Faturas maiores que o gasto no cartão[\s\S]*?R\$\s?3\.000,00[\s\S]*?começou com a conta negativa[\s\S]*?R\$\s?200,00[\s\S]*?Sobra na conta\s*R\$\s?1\.300,00/);
+  // uma frase só, sem outra conta
+  assert.match(txt, /Pela renda de \S+ sobrariam R\$\s?4\.500, mas as faturas até [^R]+trazem\s+R\$\s?3\.000\s+de compras de \S+ e o mês começou com a conta em\s+−R\$\s?200\s*\./);
+  assert.equal((txt.match(/Sobra na conta\s*R\$/g) || []).length, 1);   // o resultado aparece uma vez só, na conta do saldo
 });
