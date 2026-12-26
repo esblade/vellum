@@ -75,6 +75,8 @@ export function normTx(x, cardId, acct = 'card'){
     pending: x.status === 'PENDING',
     instN: inst ? m.installmentNumber || 0 : 0,
     instT: inst ? m.totalInstallments : 0,
+    // Valor da compra inteira: o banco põe o arredondamento na 1ª parcela (ex.: 56,68 e depois 56,66).
+    instTotal: inst && m.totalAmount ? Math.abs(m.totalAmount) : null,
     billMonth: m.billForecastDate ? String(m.billForecastDate).slice(0, 7) : (m.billPostDate ? String(m.billPostDate).slice(0, 7) : ''),
     mcc: m.payeeMCC || null,
     // Mesmos campos do app: sem eles, ao regravar a transação, a parcela perdia a fatura e o cartão o final.

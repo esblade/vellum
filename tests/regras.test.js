@@ -1078,3 +1078,21 @@ test('fatura já fechada não recebe parcela prevista: vale o que o banco lanço
   assert.equal(r.dez, 0);
   assert.equal(r.jan, 80);   // a 3/3 ainda é prevista na fatura aberta
 });
+
+test('próximas parcelas pelo valor total da compra (o banco põe o arredondamento na 1ª)', () => {
+  // relógio dos testes: 3/12/2026; fatura aberta vence em janeiro
+  setCard({ close: '2027-01-02', due: '2027-01-09' }, [
+    { id: 'a1', cardId: 'c1', date: '2026-11-05', desc: 'Loja Exemplo 01/02', category: 'Compras', amount: 100.96, kind: 'out', instN: 1, instT: 2, instTotal: 201.91, billMonth: '2026-12' },
+    { id: 'b1', cardId: 'c1', date: '2026-11-05', desc: 'Outra Loja 01/03', category: 'Compras', amount: 25.34, kind: 'out', instN: 1, instT: 3, instTotal: 76, billMonth: '2026-12' },
+    // sem o total (dados antigos): repete a parcela conhecida
+    { id: 'c1', cardId: 'c1', date: '2026-11-05', desc: 'Terceira Loja 01/02', category: 'Compras', amount: 32, kind: 'out', instN: 1, instT: 2, billMonth: '2026-12' },
+    // total que não faz sentido (ex.: o banco mandou o valor da parcela): ignora
+    { id: 'd1', cardId: 'c1', date: '2026-11-05', desc: 'Quarta Loja 01/02', category: 'Compras', amount: 50, kind: 'out', instN: 1, instT: 2, instTotal: 50, billMonth: '2026-12' }
+  ]);
+  const r = plain(app.run(`(() => { const B = cardBills(context().cards[0]); return { jan: B.totalOf('2027-01'), fev: B.totalOf('2027-02'), proj: B.projected('2027-01').map(p => p.value).sort((a, b) => a - b) }; })()`));
+  assert.deepEqual(r.proj, [25.33, 32, 50, 100.95]);
+  assert.equal(Math.round(r.jan * 100) / 100, 208.28);
+  assert.equal(Math.round(r.fev * 100) / 100, 25.33);
+  const by = plain(app.run(`commitments(context()).by`));
+  assert.equal(Math.round(by['2027-01'].inst * 100) / 100, 208.28);
+});
