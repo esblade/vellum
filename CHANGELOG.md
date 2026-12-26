@@ -2,6 +2,11 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.7 — 26/12/2026
+
+- Valores em reais aceitam o formato brasileiro em todos os campos (metas, renda, lançamentos, objetivos, empréstimos, divisão de compras): "1.500" é mil e quinhentos, "1.234,56" e "R$ 99,90" também valem. Antes, "1.500" virava R$ 1,50 sem aviso. Os valores já preenchidos aparecem como 1.234,56, e um texto que não é número não deixa salvar.
+- Visão geral: a tela não quebra mais quando o mês começa num dia maior que 1 (por exemplo, dia 25) e hoje ainda é antes desse dia.
+
 ## 1.21.6 — 26/12/2026
 
 - Visão geral: a caixinha "marque as que já pagou" na lista de faturas agora funciona (antes ficava marcada, mas não salvava nem mudava a conta).

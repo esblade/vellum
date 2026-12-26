@@ -1190,3 +1190,27 @@ test('sync: nenhuma conta em nenhuma conexão não troca os dados por uma lista 
   assert.deepEqual(data.tx.map(t => t.id), ['old']);
   assert.match(err, /dados salvos foram mantidos/);
 });
+
+test('Início abre com qualquer dia de início do mês e os dois nomes de período', () => {
+  setData([{ id: 'a', cardId: 'c1', date: day(10), desc: 'Loja', category: 'Compras', amount: 100, kind: 'out', instN: 2, instT: 5 }]);
+  for (const start of [1, 2, 3, 4, 5, 10, 15, 25, 28]) for (const name of ['start', 'end']) {
+    app.run(`db.income.monthStart = ${start}; db.income.monthName = ${JSON.stringify(name)}; ui.month = curYM()`);
+    assert.doesNotThrow(() => app.run('viewInicio(context())'), `início ${start}, nome ${name}`);
+    assert.match(app.run('viewInicio(context())'), /Já comprometido em/, `início ${start}, nome ${name}`);
+  }
+  app.run('db.income.monthStart = 1; delete db.income.monthName; ui.month = curYM()');
+});
+
+test('valores digitados no formato brasileiro', () => {
+  const num = app.run('num'), numIn = app.run('numIn');
+  const casos = { '1.500': 1500, '1.234,56': 1234.56, 'R$ 99,90': 99.9, '99,9': 99.9, '12.5': 12.5, '1234.56': 1234.56, '1.500.000': 1500000, '150': 150, ' 2 500 ': 2500, '-1.500,00': -1500, '': 0, 'abc': 0 };
+  for (const [txt, v] of Object.entries(casos)) assert.equal(num(txt), v, txt);
+  for (const v of [1500, 1234.56, 99.9, 0.5, 1500000]) assert.equal(num(numIn(v)), v, String(v));
+  assert.equal(numIn(1234.56), '1.234,56');
+  assert.equal(numIn(1500), '1.500');
+  assert.equal(numIn(0), '');
+  // O navegador compila o pattern com a flag "v": tem de ser válido e aceitar/recusar o esperado.
+  const re = new RegExp('^(?:' + app.run('MONEY_PAT') + ')$', 'v');
+  for (const ok of ['1.500', '1.234,56', 'R$ 99,90', '12.5']) assert.ok(re.test(ok), ok);
+  for (const bad of ['abc', 'R$', '1,5x']) assert.ok(!re.test(bad), bad);
+});
