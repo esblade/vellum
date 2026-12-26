@@ -2,6 +2,21 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.9 — 26/12/2026
+
+- Gastos do mês: com o mês começando num dia maior que 1, as parcelas da fatura que o banco ainda não informou contam no mês financeiro do vencimento, como as das outras faturas. Antes iam para o mês seguinte e voltavam quando a fatura oficial chegava.
+- Parcelas nas próximas faturas:
+  - duas compras iguais na mesma loja são projetadas as duas;
+  - uma compra dividida entre categorias conta inteira;
+  - uma compra marcada "Ignorar nos totais" continua na fatura, porque o banco cobra.
+- Fatura aberta: a previsão de fechamento usa só o ritmo das compras à vista, sem contar as parcelas como gasto diário.
+- Previsão do mês: conta fixa já paga não acelera mais o ritmo do dia a dia.
+- Visão geral: tocar numa categoria abre só as compras do dia a dia dela, com o mesmo total do painel.
+- Orçamento: ao salvar uma meta com Tab, o foco segue para o próximo item.
+- Duas abas abertas: o que uma grava passa a valer na outra, sem uma apagar a edição da outra.
+- Se as faturas não vierem numa atualização, o app avisa que os valores são os da última vez.
+- Valores quase zero não aparecem mais como −R$ 0,00.
+
 ## 1.21.8 — 26/12/2026
 
 - Estornos: um estorno com nome de loja (por exemplo, "ESTORNO LOJA X") só cancela as próximas parcelas de uma compra parcelada da mesma loja. Antes, bastava ter o mesmo valor, e o estorno de uma compra à vista podia cancelar o parcelado de outra loja. "Estorno de compra", sem nome, continua funcionando como antes.

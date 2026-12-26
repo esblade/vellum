@@ -4458,7 +4458,7 @@ addEventListener('scroll', () => { if (matchMedia('(hover: hover)').matches) hid
 
 /* ---------- Eventos ---------- */
 document.addEventListener('click', e => {
-  const gk = e.target.closest('[data-gokind]');
+  const gk = e.target.closest('[data-gokind]:not([data-gocat])');
   if (gk) { ui.kind = gk.dataset.gokind; ui.cat = 'all'; ui.q = ''; location.hash = '#/transacoes'; return; }
   const go = e.target.closest('[data-gocat],[data-goq]');
   if (go) { ui.cat = go.dataset.gocat || 'all'; ui.q = go.dataset.goq || ''; ui.kind = go.dataset.gokind || 'spend'; if (ui.view === 'transacoes') { render(); scrollTo(0, 0); } else location.hash = '#/transacoes'; return; }
@@ -4562,12 +4562,12 @@ document.addEventListener('submit', e => {
   else if (f.matches?.('form[data-onb="keys"]')) { e.preventDefault(); submitOnbKeys(f); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'addVal') document.querySelector('[data-action=addcat]')?.click(); });
-// Redesenha a tela e devolve o foco ao campo de meta em que a pessoa estava, com o que já tiver digitado nele.
-function renderKeepBudget(){
-  const a = document.activeElement, k = a?.dataset?.budget, v = a?.value;
-  render(); if (!k) return;
-  const el = [...document.querySelectorAll('[data-budget]')].find(x => x.dataset.budget === k); if (!el) return;
-  el.focus(); if (el.value !== v) el.value = v; el.select();
+// Redesenha a tela e devolve o foco ao mesmo elemento (campo ou botão, reconhecido pelos data-*), com o que já tiver digitado.
+function renderKeepFocus(){
+  const a = document.activeElement, id = x => x.tagName + JSON.stringify(x.dataset), k = a?.dataset && Object.keys(a.dataset).length ? id(a) : '', v = a?.value;
+  render(); if (!k || a.isConnected) return;
+  const el = [...document.querySelectorAll(a.tagName)].find(x => id(x) === k); if (!el) return;
+  el.focus(); if (el.dataset.budget) { if (el.value !== v) el.value = v; el.select(); }
 }
 // Outra aba (ou o app instalado) gravou ajustes ou dados: esta aba passa a usar o que foi gravado. Sem isso, a
 // próxima alteração feita aqui apagava a de lá.
@@ -4579,7 +4579,7 @@ function onStorage(e){
   else if (k === 'cfg') cfg = store.get(K.cfg, null);
   else if (k === 'cache') { if (busy) return; data = store.get(K.cache, null); }
   else return;
-  clearTimeout(storageTimer); storageTimer = setTimeout(renderKeepBudget, 150);
+  clearTimeout(storageTimer); storageTimer = setTimeout(renderKeepFocus, 150);
 }
 addEventListener('storage', onStorage);
 function onChange(e){
@@ -4588,7 +4588,7 @@ function onChange(e){
   else if (el.dataset.budget) {
     const v = num(el.value);
     if (v > 0) db.budgets[el.dataset.budget] = v; else delete db.budgets[el.dataset.budget];
-    saveDb('budgets'); setTimeout(renderKeepBudget, 0);   // depois que o Tab chegar ao próximo campo
+    saveDb('budgets'); setTimeout(renderKeepFocus, 0);   // depois que o Tab chegar ao próximo campo
   } else if (el.classList.contains('swatch')) { el.style.setProperty('--k', `var(--k${el.value})`); }
   else if (el.dataset.notify) { const n = db.notify ||= {}; n[el.dataset.notify] = el.type === 'checkbox' ? el.checked : +el.value; saveDb('notify'); render(); }
   else if (el.id === 'cardTheme' || el.id === 'cardNet') previewCard();
