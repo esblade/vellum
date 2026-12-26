@@ -2889,28 +2889,20 @@ function realCash(c, S, I){
 }
 // Dados da última atualização (mais de 15 min) sendo trocados pelos do banco agora: os valores ainda podem mudar.
 const staleNow = () => busy && !!data?.syncedAt && Date.now() - new Date(data.syncedAt).getTime() > 15 * 60 * 1000;
-// Ponte entre "sobra da renda do mês" e "sobra (ou falta) na conta até o fim do mês". O cartão desloca os gastos:
-// a fatura que vence neste mês traz compras do mês anterior, e compras deste mês só vencem no próximo.
-// Linhas: sobra da renda − compras do mês anterior nas faturas do período + saldo do começo do mês
-// + compras deste mês que vencem depois ± o resto (parcelas, transferências, estornos) = sobra/falta na conta.
-// Parcelas ficam de fora das duas linhas do cartão: no orçamento elas já contam no mês da fatura.
+// Ponte entre "sobra da renda do mês" e "sobra (ou falta) na conta até o fim do mês". O orçamento conta as compras no
+// cartão pela data; a conta paga as faturas pelo vencimento. A diferença entre as duas coisas, mais o saldo com que o
+// mês começou, explica quase tudo. O que sobra (transferências entre suas contas, rendas de fora…) fica em "outras".
 function cashBridge(c, S, I, R){
   const ym = ui.month, st = finStart(ym), en = R.end;
   const budget = I.total - S.fixedTotal - S.pendingTotal - S.varTotal;
   const flow = allTx().filter(t => t.acct === 'bank' && t.date >= st && t.date <= today());
   const startBal = R.bal - flow.reduce((s, t) => s + (t.kind === 'in' ? t.amount : -t.amount), 0);
-  let before = 0, later = 0;
-  const plain = t => t.kind === 'out' && !(t.instT > 1) && !t.ignored && !t.isPayment && !t.instCancelled;
-  for (const card of c.cards) {
-    const B = cardBills(card);
-    for (let k = addM(B.open, -2), n = 0; n < 6; k = addM(k, 1), n++) {
-      const due = B.official(k)?.due || billDates(k, card).due;
-      if (due >= st && due <= en) before += sum(B.inBill(k).filter(t => plain(t) && t.date < st));
-      else if (due > en) later += sum(B.inBill(k).filter(t => plain(t) && t.date >= st));
-    }
-  }
-  const other = R.cash - (budget - before + startBal + later);
-  return { budget, before, startBal, later, other, prev: addM(ym, -1), st, en };
+  const paid = sum(flow.filter(t => t.kind === 'out' && t.category === PAYMENT && !t.ignored));
+  const bills = paid + R.cards;                                   // faturas pagas no período + as que ainda vão vencer nele
+  const cardSpent = sum([...S.fixed, ...S.variable].filter(t => t.acct !== 'bank' && t.cardId !== 'manual'));
+  const extra = bills - cardSpent;                                // > 0: as faturas trazem compras do mês anterior
+  const other = R.cash - (budget - extra + startBal);
+  return { budget, bills, paid, cardSpent, extra, startBal, other, prev: addM(ym, -1), st, en };
 }
 function heroCash(P, S, I, R, stale, c){
   const ym = ui.month, endTxt = shortDate(R.end), v = R.cash, neg = v < 0;
@@ -2927,10 +2919,11 @@ function heroCash(P, S, I, R, stale, c){
     const q = Bg.budget >= 0 && neg ? `Por que falta, se a renda de ${esc(mName(ym))} ainda tem ${money0(Bg.budget)}?` : `Por que a conta tem menos do que sobra da renda?`;
     return `<details class="hf-why"${Bg.budget >= 0 && neg ? ' open' : ''}><summary>${q}</summary><div class="hf-calc">
       ${row(Bg.budget < 0 ? '−' : '', Bg.budget < 0 ? `Renda de ${esc(mName(ym))} que já passou` : `Sobra da renda de ${esc(mName(ym))}`, Bg.budget)}
-      ${Bg.before >= 1 ? row('−', `Compras de ${esc(mName(Bg.prev))} nas faturas deste mês <small>gastas antes de ${shortDate(Bg.st)}, pagas com a renda de agora</small>`, Bg.before) : ''}
+      ${Math.abs(Bg.extra) >= 1 ? (Bg.extra > 0
+        ? row('−', `Faturas maiores que o gasto no cartão <small>faturas até ${shortDate(Bg.en)}: ${money0(Bg.bills)} · gasto no cartão em ${esc(mName(ym))}: ${money0(Bg.cardSpent)}. A diferença são compras de ${esc(mName(Bg.prev))} pagas agora</small>`, Bg.extra)
+        : row('+', `Gasto no cartão que só vence depois <small>gasto no cartão em ${esc(mName(ym))}: ${money0(Bg.cardSpent)} · faturas até ${shortDate(Bg.en)}: ${money0(Bg.bills)}</small>`, Bg.extra)) : ''}
       ${Math.abs(Bg.startBal) >= 1 ? row(Bg.startBal < 0 ? '−' : '+', Bg.startBal < 0 ? `O mês começou com a conta negativa <small>saldo em ${shortDate(Bg.st)}</small>` : `Saldo que já havia em ${shortDate(Bg.st)}`, Bg.startBal) : ''}
-      ${Bg.later >= 1 ? row('+', `Compras de ${esc(mName(ym))} que só vencem depois de ${shortDate(Bg.en)}`, Bg.later) : ''}
-      ${Math.abs(Bg.other) >= 1 ? row(Bg.other < 0 ? '−' : '+', `Outras diferenças <small>parcelas, transferências e estornos</small>`, Bg.other) : ''}
+      ${Math.abs(Bg.other) >= 1 ? row(Bg.other < 0 ? '−' : '+', `Outras diferenças <small>transferências entre suas contas, rendas de fora das contas, estornos</small>`, Bg.other) : ''}
       <div class="hf-c hf-total"><span>=</span><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
     </div></details>`;
   })() : '';
