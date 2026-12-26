@@ -1245,3 +1245,76 @@ test('troca de conta: dados guardados de outra conta não passam para a nova', a
     assert.equal(app.run('store.get(OWNER_KEY)'), 'conta-b');
   } finally { for (const [n, v] of keep) app.set(n, v); app.run('store.del(OWNER_KEY)'); }
 });
+
+// Totais das próximas faturas do cartão c1 (hoje = 03/12/2026 no relógio dos testes).
+const nextBills = keys => plain(app.run(`(() => { const B = cardBills(context().cards[0]); return ${JSON.stringify(keys)}.map(k => Math.round(B.totalOf(k) * 100) / 100); })()`));
+const parc = (id, billMonth, n, tot, amount, desc = 'LOJA EXEMPLO') => ({ id, cardId: 'c1', date: billMonth + '-01', desc, category: 'Compras', amount, kind: 'out', instN: n, instT: tot, billMonth });
+
+test('duas compras parceladas iguais na mesma loja são projetadas as duas', () => {
+  setCard({ close: '2026-12-20', due: '2026-12-28' }, [
+    parc('a1', '2026-10', 1, 5, 100), parc('a2', '2026-11', 2, 5, 100), parc('a3', '2026-12', 3, 5, 100),
+    parc('b1', '2026-11', 1, 5, 100), parc('b2', '2026-12', 2, 5, 100)
+  ]);
+  assert.deepEqual(nextBills(['2026-12', '2027-01', '2027-02', '2027-03', '2027-04']), [200, 200, 200, 100, 0]);
+});
+
+test('parcelas adiantadas na mesma fatura são de uma compra só, e não voltam nas próximas', () => {
+  setCard({ close: '2026-12-20', due: '2026-12-28' }, [
+    parc('a1', '2026-11', 1, 4, 100), parc('a2', '2026-12', 2, 4, 100), parc('a3', '2026-12', 3, 4, 100), parc('a4', '2026-12', 4, 4, 100)
+  ]);
+  assert.deepEqual(nextBills(['2026-12', '2027-01', '2027-02']), [300, 0, 0]);
+});
+
+test('parcelado dividido entre categorias ou ignorado continua inteiro nas próximas faturas', () => {
+  const tx = () => [parc('a1', '2026-12', 1, 3, 200)];
+  setCard({ close: '2026-12-20', due: '2026-12-28' }, tx());
+  app.run(`db.overrides.a1 = { split: [{ category: 'Mercado', amount: 100 }, { category: 'Lazer', amount: 100 }] }`);
+  assert.deepEqual(nextBills(['2026-12', '2027-01', '2027-02', '2027-03']), [200, 200, 200, 0]);
+  setCard({ close: '2026-12-20', due: '2026-12-28' }, tx());
+  app.run(`db.overrides.a1 = { ignored: true }`);
+  assert.deepEqual(nextBills(['2026-12', '2027-01', '2027-02', '2027-03']), [200, 200, 200, 0]);
+  assert.equal(app.run('installments(context()).length'), 0);   // fora da análise, como pedido
+});
+
+test('parcela da fatura aberta conta no mês financeiro do vencimento, como na fechada', () => {
+  setCard({ close: '2026-12-28', due: '2027-01-05' }, [parc('a1', '2027-01', 2, 6, 100)]);
+  app.run(`db.income = { monthStart: 10, months: {} }`);
+  assert.equal(cls('a1')[0].cm, '2026-12');   // vence em 5/1, dentro de 10/12 a 9/1
+  app.run(`db.income = { monthStart: 1, months: {} }`);
+  assert.equal(cls('a1')[0].cm, '2027-01');
+});
+
+test('previsão da fatura aberta: parcelas não entram no ritmo diário', () => {
+  setCard({ close: '2026-12-20', due: '2026-12-28' }, [
+    parc('i', '2026-12', 3, 10, 1000), { id: 'v', cardId: 'c1', date: '2026-12-01', desc: 'PADARIA', category: 'Outros', amount: 130, kind: 'out' }
+  ]);
+  app.run(`ui.billCard = 'c1'; ui.billKey = '2026-12'`);
+  const v = +(app.run('viewFaturas(context())').match(/deve fechar em torno de <b>R\$\s?([\d.]+)/) || [])[1].replace(/\./g, '');
+  assert.ok(v > 1130 && v < 1400, String(v));
+});
+
+test('previsão do mês: conta fixa já paga não acelera o ritmo diário', () => {
+  const tx = []; let n = 0;
+  const bank = (date, desc, category, amount) => tx.push({ id: 'k' + n++, acct: 'bank', cardId: 'b', date, desc, category, amount, kind: 'out' });
+  for (const m of ['2026-09', '2026-10', '2026-11']) { bank(m + '-02', 'PLANO EXEMPLO', 'Plano de saúde', 450); for (let d = 3; d < 28; d++) bank(`${m}-${d < 10 ? '0' + d : d}`, 'MERCADINHO', 'Mercado', 30); }
+  bank('2026-12-02', 'MERCADINHO', 'Mercado', 30);
+  // Dia 12 do mês financeiro, para o ritmo do mês atual entrar na conta.
+  const proj = list => { setData(list, { cards: [], banks: [{ id: 'b', type: 'bank', name: 'Conta', balance: 1000 }] });
+    app.run(`db.income = { monthStart: 22, months: {} }; ui.month = curYM()`); return app.run('monthPace(context(), curYM())'); };
+  const open = proj(tx); assert.ok(open.day >= 10);
+  const paid = proj([...tx, { id: 'pg', acct: 'bank', cardId: 'b', date: '2026-12-02', desc: 'PLANO EXEMPLO', category: 'Plano de saúde', amount: 450, kind: 'out' }]);
+  assert.ok(Math.abs(open.projection - paid.projection) < 1, `${open.projection} x ${paid.projection}`);
+});
+
+test('duas abas: o que a outra aba gravou passa a valer nesta', () => {
+  setData([]);
+  app.run(`localStorage.setItem(K.budgets, JSON.stringify({ Mercado: 700 }))`);
+  app.run('onStorage')({ key: 'cartoes.budgets', newValue: '{}' });
+  assert.deepEqual(plain(app.run('db.budgets')), { Mercado: 700 });
+  app.run('clearTimeout(storageTimer); store.del(K.budgets)');
+});
+
+test('valor quase zero não aparece como negativo', () => {
+  assert.doesNotMatch(app.run('money(0.3 - 0.1 - 0.2)'), /-|−/);
+  assert.match(app.run('money(-0.01)'), /0,01/);
+});
