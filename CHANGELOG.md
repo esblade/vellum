@@ -2,6 +2,14 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.20.9 — 26/12/2026
+
+- Corrigido: com o mês financeiro começando depois do dia 1, as parcelas futuras eram projetadas a partir do mês financeiro da parcela, e não do mês da fatura. Com a fatura vencendo no dia 9 e o mês começando no dia 10, a parcela seguinte caía na mesma fatura e contava duas vezes (a fatura aberta ficava maior que a do banco).
+- Corrigido: o saldo que "ficou da fatura anterior" (pagamento parcial) não entra mais quando você marcou a anterior como paga, e nunca passa do que o banco informa como limite em uso no cartão menos o que já está nas faturas. Antes, um pagamento feito por outro meio podia virar milhares de reais a mais na fatura atual.
+- Corrigido: a tela Faturas abre na primeira fatura que ainda vai vencer. Depois do vencimento da fatura do mês (ex.: 26/12, com a de dezembro vencida em 9/12), ela abre na de janeiro.
+- Corrigido: em Parcelas e assinaturas, o mês da fatura aberta (ainda não paga) não contava as parcelas já lançadas nela, e por isso parecia menor que o mês seguinte. O gráfico agora usa o mês do vencimento, como as faturas.
+- Testes: rodam com um relógio fixo, para não dependerem do dia em que são executados.
+
 ## 1.20.8 — 04/12/2026
 
 - Mudou: em Relatórios, o comparativo do mês em andamento usa o mês anterior inteiro, do início ao fim do mês financeiro (ex.: Novembro de 10/10 a 9/11), contra o que o mês atual já gastou. Antes comparava só os mesmos dias, e o título dizia "Novembro até dia 25", que parecia o dia 25 do calendário. O total e o quadro por cartão seguem a mesma regra.

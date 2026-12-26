@@ -2350,7 +2350,8 @@ function monthPace(c, ym){
     delta: prevSameTotal > 0 ? (total - prevSameTotal) / prevSameTotal * 100 : null };
 }
 
-function installments(c){
+const installmentsAll = c => installments(c, true);
+function installments(c, keepAll = false){
   const groups = {};
   for (const t of c.T) {
     if (!(t.instT > 1) || t.kind !== 'out' || t.ignored || t.isPayment) continue;
@@ -2358,14 +2359,20 @@ function installments(c){
     const g = groups[k];
     if (!g || t.instN > g.instN) groups[k] = t;
   }
-  const cur = curYM();
+  const calNow = ymOf(today());
   return Object.values(groups).map(t => {
+    // Tudo no mês do vencimento da fatura (como no app do banco), não no mês financeiro: com o mês começando
+    // no dia 10, a fatura que vence em 9/1 é do mês financeiro de dezembro, e a parcela seguinte caía duas vezes em janeiro.
+    const card = c.cardById?.[t.cardId] || c.card;
+    const base = card && t.acct !== 'bank' && t.cardId !== 'manual' ? txBill(t, card) : t.cm;
     const future = [];
-    for (let k = t.instN + 1; k <= t.instT; k++) { const m = addM(t.cm, k - t.instN); if (m > cur) future.push(m); }
-    const nowN = Math.min(t.instT, t.instN + Math.max(0, diffM(t.cm, cur)));
-    return { t, desc: t.desc, cardId: t.cardId, category: t.category, value: t.amount, total: t.instT, nowN,
-      future, left: future.length * t.amount, end: addM(t.cm, t.instT - t.instN), totalAmount: t.amount * t.instT };
-  }).filter(p => p.future.length).sort((a, b) => b.left - a.left);
+    for (let k = t.instN + 1; k <= t.instT; k++) { const m = addM(base, k - t.instN); if (m > calNow) future.push(m); }
+    // Meses em que ainda há parcela a pagar: a da fatura que ainda não venceu também conta.
+    const due = [...(base > calNow ? [base] : []), ...future];
+    const nowN = Math.min(t.instT, t.instN + Math.max(0, diffM(base, calNow)));
+    return { t, base, desc: t.desc, cardId: t.cardId, category: t.category, value: t.amount, total: t.instT, nowN,
+      future, due, left: due.length * t.amount, end: addM(base, t.instT - t.instN), totalAmount: t.amount * t.instT };
+  }).filter(p => keepAll || p.due.length).sort((a, b) => b.left - a.left);
 }
 
 // Assinaturas: serviços que dá para cancelar. O resto do que se repete todo mês é conta fixa (aluguel, luz, internet…).
@@ -2450,11 +2457,11 @@ function loanInfo(l){
 }
 
 function commitments(c){
-  const inst = installments(c), all = recurring(c), cur = curYM();
+  const inst = installments(c), all = recurring(c), cur = ymOf(today());   // meses do vencimento, como nas faturas
   const rec = all.filter(r => r.sub), bills = all.filter(r => !r.sub);
   const months = Array.from({ length: 12 }, (_, i) => addM(cur, i + 1));
   const by = Object.fromEntries(months.map(m => [m, { inst:0, bill:0, rec:0, loan:0 }]));
-  for (const p of inst) for (const m of p.future) if (by[m]) by[m].inst += p.value;
+  for (const p of inst) for (const m of p.due) if (by[m]) by[m].inst += p.value;
   const recMonthly = rec.reduce((s, r) => s + r.avg, 0), billMonthly = bills.reduce((s, r) => s + r.avg, 0);
   for (const m of months) { by[m].rec = recMonthly; by[m].bill = billMonthly; }
   if (ui.card === 'all') for (const l of db.loans) { if (l.dir !== 'tomei') continue; const li = loanInfo(l); for (const m of li.schedule) if (by[m]) by[m].loan += li.value; }
@@ -3391,8 +3398,8 @@ function cardBillsCalc(card){
   const open = billKeyFor(today(), card);
   const byBill = new Map(); for (const t of all) { const k = txBill(t, card); (byBill.get(k) || byBill.set(k, []).get(k)).push(t); }
   const inBill = k => (byBill.get(k) || []).slice();
-  const instAll = installments({ T: all });
-  const projected = k => instAll.flatMap(p => p.future.includes(k) ? [{ ...p, n: p.t.instN + diffM(p.t.cm, k) }] : []);
+  const instAll = installmentsAll({ T: all, card });
+  const projected = k => instAll.flatMap(p => { const d = diffM(p.base, k); return d >= 1 && d <= p.t.instT - p.t.instN ? [{ ...p, n: p.t.instN + d }] : []; });
   const net = l => sum(l.filter(t => t.kind === 'out')) - sum(l.filter(t => t.kind === 'in'));
   const totals = new Map();
   const totalOf = k => { if (!totals.has(k)) totals.set(k, net(byBill.get(k) || []) + projected(k).reduce((s, p) => s + p.value, 0)); return totals.get(k); };
@@ -3406,17 +3413,28 @@ function cardBillsCalc(card){
   const minKey = all.reduce((m, t) => { const k = txBill(t, card); return k < m ? k : m; }, open);
   // Cartão sem parcelas: o saldo em aberto que o banco informa é exatamente o que sobrou das faturas fechadas
   // mais as compras novas. Com parcelas, esse saldo inclui parcelas futuras e não serve para esta conta.
-  const noInst = !all.some(t => t.instT > 1 && txBill(t, card) >= addM(open, -2)) && !instAll.length;
+  const noInst = !all.some(t => t.instT > 1 && txBill(t, card) >= addM(open, -2)) && !instAll.some(p => addM(p.base, p.t.instT - p.t.instN) > ymOf(today()));
+  // Teto para o saldo que ficou da fatura anterior: o que o banco diz que está em uso no cartão menos tudo o que já
+  // está nas faturas daqui em diante (compras e parcelas). Sem esse dado do banco, não há teto.
+  const carryCap = () => {
+    const used = card.limit != null && card.available != null ? card.limit - card.available : card.outstanding;
+    if (used == null || !isFinite(used)) return Infinity;
+    let committed = 0; for (let j = open, n = 0; n < 48; j = addM(j, 1), n++) committed += totalOf(j);
+    return Math.max(0, used - committed);
+  };
   const carryDetail = (k, depth = 4) => {
     const none = { v: 0, how: '' };
     const prev = addM(k, -1), off = official(prev);
     if (depth <= 0 || k > open || (prev <= minKey && !off)) return none;
     const pd = billDates(prev, card); if (daysUntil(pd.due) >= 0) return none;
+    if (markedPaid(card, prev)) return none;
     const prevTotal = off ? off.total : totalOf(prev) + carryDetail(prev, depth - 1).v;
     const win = pays.filter(t => t.date > pd.close && t.date <= billDates(k, card).close);
     if (win.length) {
       const c = prevTotal - sum(win);
-      return Math.abs(c) < 1 || (c < 0 && !off) ? none : { v: c, how: 'pay', paid: sum(win), prevTotal };
+      if (Math.abs(c) < 1 || (c < 0 && !off)) return none;
+      const v = c > 0 && k === open ? Math.min(c, carryCap()) : c;
+      return v < 1 && c > 0 ? none : { v, how: 'pay', paid: sum(win), prevTotal };
     }
     // O banco não mandou o pagamento nos lançamentos (ex.: Sam's/Carrefour). Usa o saldo em aberto:
     // saldo − compras desta fatura em diante = o que ficou da anterior. Só com o valor oficial da anterior,
@@ -3486,7 +3504,7 @@ function viewFaturas(c){
   const card = c.cards.find(k => k.id === ui.billCard) || c.cards.find(k => k.id === ui.card) || c.cards[0];
   const open = billKeyFor(today(), card);
   // Abre na fatura que vence no mês atual (a que você está pagando agora), e não na aberta, que pode ser a do mês que vem.
-  if (ui.billCard !== card.id || !ui.billKey) { ui.billCard = card.id; ui.billKey = ymOf(today()) <= open ? ymOf(today()) : open; }   // faturas seguem o mês do calendário (do vencimento), não o mês financeiro
+  if (ui.billCard !== card.id || !ui.billKey) { ui.billCard = card.id; ui.billKey = (() => { const k = ymOf(today()); return k >= open ? open : billDates(k, card).due >= today() ? k : addM(k, 1); })(); }   // faturas seguem o mês do calendário (do vencimento), não o mês financeiro
   const key = ui.billKey;
   const { all, inBill, projected, totalOf, balanceOf, carryInto } = cardBills(card);
   const keys = [...new Set(all.map(t => txBill(t, card)))].sort();
