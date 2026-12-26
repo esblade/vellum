@@ -1126,3 +1126,67 @@ test('painel: explica por que a conta tem menos do que sobra da renda (faturas �
   assert.doesNotMatch(txt, /Pela renda|Outros/);
   assert.equal((txt.match(/Sobra na conta\s*R\$/g) || []).length, 1);
 });
+
+test('painel: a caixinha "paga" da lista de faturas marca e desmarca a fatura', () => {
+  setData([]);
+  const ev = { target: { dataset: { action: 'markpaid', id: 'c1', key: '2026-12' }, classList: { contains: () => false }, type: 'checkbox' } };
+  const render0 = app.run('render'); app.set('render', () => {});
+  try {
+    app.run('onChange')(ev);
+    assert.deepEqual(plain(app.run('db.cardPrefs.c1.paid')), ['2026-12']);
+    app.run('onChange')(ev);
+    assert.deepEqual(plain(app.run('db.cardPrefs.c1.paid')), []);
+  } finally { app.set('render', render0); }
+});
+
+// Sincronização com uma Pluggy falsa: respostas vazias ou incompletas não podem apagar nada.
+async function syncWith(routes, prev){
+  const keep = ['api', 'render'].map(n => [n, app.run(n)]);
+  app.set('render', () => {}); assert.equal(app.run('canSync()'), false);
+  app.set('api', async p => { for (const [re, fn] of routes) if (re.test(p)) return fn(p); throw new Error('rota não prevista: ' + p); });
+  app.set('cfg', { itemIds: ['i1'] }); app.set('cloudEmpty', false);
+  app.set('data', prev); app.set('db', app.run('loadDbDefaults()'));
+  try { await app.run('sync()'); return { data: plain(app.run('data')), err: app.run('lastError') }; }
+  finally { for (const [n, v] of keep) app.set(n, v); app.set('cfg', null); }
+}
+const prevSync = () => ({
+  cards: [{ id: 'c1', name: 'Cartão', bank: 'Banco', itemId: 'i1' }], banks: [],
+  tx: [{ id: 'old', cardId: 'c1', acct: 'card', date: day(5), desc: 'COMPRA', category: 'Outros', amount: 50, kind: 'out' }],
+  bills: { c1: [{ id: 'b1', due: day(-5), total: 50 }] }, syncedAt: new Date(Date.now() - 3600e3).toISOString()
+});
+const pTx = (id, date) => ({ id, date: date + 'T12:00:00Z', description: 'COMPRA', amount: 50, type: 'DEBIT' });
+const cardAcc = { id: 'c1', type: 'CREDIT', name: 'Cartão', creditData: {} };
+
+test('sync: conexão que não devolve contas mantém cartão, transações e faturas', async () => {
+  const { data, err } = await syncWith([[/^\/items\//, () => ({ connector: { name: 'Banco' } })], [/^\/accounts/, () => ({ results: [] })]], prevSync());
+  assert.deepEqual(data.cards.map(c => c.id), ['c1']);
+  assert.deepEqual(data.tx.map(t => t.id), ['old']);
+  assert.equal(data.bills.c1.length, 1);
+  assert.match(err, /Mantive os dados anteriores/);
+});
+
+test('sync: busca de transações interrompida no meio não apaga as que não vieram', async () => {
+  const { data } = await syncWith([
+    [/^\/items\//, () => ({})], [/^\/accounts/, () => ({ results: [cardAcc] })],
+    [/^\/v2\/transactions/, () => ({ results: [pTx('novo', day(1))], next: '?after=X' })],
+    [/^\/bills/, () => ({ results: [] })]
+  ], prevSync());
+  assert.deepEqual(data.tx.map(t => t.id).sort(), ['novo', 'old']);
+});
+
+test('sync: falha ao buscar faturas mantém as que já havia; busca completa ainda tira o que sumiu', async () => {
+  const { data } = await syncWith([
+    [/^\/items\//, () => ({})], [/^\/accounts/, () => ({ results: [cardAcc] })],
+    [/^\/v2\/transactions/, () => ({ results: [pTx('novo', day(1))], next: null })],
+    [/^\/bills/, () => { throw new Error('500'); }]
+  ], prevSync());
+  assert.equal(data.bills.c1.length, 1);
+  assert.deepEqual(data.tx.map(t => t.id), ['novo']);
+});
+
+test('sync: nenhuma conta em nenhuma conexão não troca os dados por uma lista vazia', async () => {
+  const prev = prevSync(); prev.cards[0].itemId = 'outro';
+  const { data, err } = await syncWith([[/^\/items\//, () => ({})], [/^\/accounts/, () => ({ results: [] })]], prev);
+  assert.deepEqual(data.tx.map(t => t.id), ['old']);
+  assert.match(err, /dados salvos foram mantidos/);
+});

@@ -2,6 +2,17 @@
 
 Para lançar uma versão nova, escreva um item no topo desta lista: o número que estiver aqui em cima é a versão que o app mostra. As versões seguem o formato MAIOR.MENOR.CORREÇÃO: muda o MENOR quando chega algo novo e a CORREÇÃO quando é ajuste ou conserto.
 
+## 1.21.6 — 26/12/2026
+
+- Visão geral: a caixinha "marque as que já pagou" na lista de faturas agora funciona (antes ficava marcada, mas não salvava nem mudava a conta).
+- Atualização com o banco mais segura:
+  - se uma conexão não devolver nenhum cartão ou conta (banco atualizando, conexão reautorizada), o Vellum mantém os dados anteriores dela e avisa, em vez de apagar o histórico;
+  - se a busca de transações parar no meio, nada do que já estava salvo é apagado;
+  - se a busca das faturas falhar, as faturas anteriores continuam;
+  - se nenhuma conexão devolver contas, os dados salvos não são trocados por uma lista vazia;
+  - transações repetidas entre páginas da Pluggy não entram duas vezes.
+- Ajustes: ao remover uma conexão, o aviso diz que o histórico dessas contas sai do Vellum e que, ao conectar de novo, voltam os últimos 12 meses.
+
 ## 1.21.5 — 26/12/2026
 
 - Visão geral: o painel ficou dividido em duas colunas de tamanho parecido. A lista das faturas do período (com a caixinha de paga) foi para a esquerda, debaixo do número principal; a conta fica sozinha à direita.

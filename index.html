@@ -1737,7 +1737,7 @@ async function openPluggyConnect(updateItem){
 }
 function removeConnection(id){
   const accts = [...(data?.cards || []), ...(data?.banks || [])].filter(a => a.itemId === id).map(a => a.name);
-  if (!confirm(`Tirar esta conexão do Vellum?${accts.length ? ' (' + accts.join(', ') + ')' : ''} Ela continua no seu Meu Pluggy; você pode conectar de novo depois.`)) return;
+  if (!confirm(`Tirar esta conexão do Vellum?${accts.length ? ' (' + accts.join(', ') + ')' : ''} O histórico dessas contas sai do Vellum (aqui e na nuvem). Ela continua no seu Meu Pluggy; se conectar de novo, voltam os últimos ${INITIAL_MONTHS} meses.`)) return;
   const next = readCfgForm(); next.itemIds = next.itemIds.filter(x => x !== id);
   $('#fItems').value = next.itemIds.join('\n');
   if (next.itemIds.length) saveCfg(next, { close: false }); else { cfg = next; store.set(K.cfg, cfg); touch(); schedulePush(); }
@@ -1899,28 +1899,29 @@ async function fetchTransactions(accountId, from, to){
   // Resposta { results, next }: "next" é a query string da próxima página (null no fim);
   // dela só se reaproveita o valor de "after", conforme a documentação da Pluggy.
   const out = [];
-  const used = new Set();
+  const used = new Set(), seen = new Set();
   let after = null;
   for (let i = 0; i < 100; i++) {
     const q = new URLSearchParams({ accountId, dateFrom: from, dateTo: to });
     if (after) q.set('after', after);
     const t = await api('/v2/transactions?' + q);
-    out.push(...(t.results || []));
-    if (!t.next) break;
+    for (const x of t.results || []) if (!x.id || !seen.has(x.id)) { if (x.id) seen.add(x.id); out.push(x); }
+    if (!t.next) { out.complete = true; break; }
     after = new URLSearchParams(String(t.next).replace(/^[^?]*\?/, '')).get('after');
     if (!after || used.has(after)) break;
     used.add(after);
   }
+  // Sem "complete": a busca parou antes do fim (limite de páginas ou cursor repetido); quem chama não deve apagar nada.
   return out;
 }
 
 async function fetchBills(accountId){
-  // GET /bills (paginação por página). Opcional: se o intermediário ainda não liberar /bills, segue sem faturas.
+  // GET /bills (paginação por página). Em erro devolve null: quem chama mantém as faturas que já tinha.
   try {
     const b = await api(`/bills?accountId=${encodeURIComponent(accountId)}&pageSize=12`);
     return (b.results || []).map(x => ({ id: x.id || null, due: String(x.dueDate || '').slice(0, 10), total: Math.abs(x.totalAmount || 0), min: x.minimumPaymentAmount ?? null }))
       .sort((a, b) => b.due.localeCompare(a.due));
-  } catch { return []; }
+  } catch { return null; }
 }
 
 // Data da transação no fuso de Brasília. Data sem horário (meia-noite em UTC) fica como veio;
@@ -1963,7 +1964,7 @@ async function sync(){
     const to = iso(now);
     const firstFrom = iso(new Date(now.getFullYear(), now.getMonth() - (INITIAL_MONTHS - 1), 1));
     const prev = data?.tx || [];
-    const cards = [], banks = [], tx = [], found = [], bills = {}, changed = [], stale = [];
+    const cards = [], banks = [], tx = [], found = [], bills = {}, changed = [], stale = [], kept = [];
     for (const itemId of cfg.itemIds) {
       let bank = '', status = '', bankAt = '';
       try {
@@ -1974,6 +1975,19 @@ async function sync(){
       } catch { status = 'conexão não encontrada'; }
       const acc = await api(`/accounts?itemId=${encodeURIComponent(itemId)}`);
       const list = acc.results || [];
+      // A conexão não devolveu nenhum cartão ou conta, mas já tinha antes (atualizando no banco, reautorizada…):
+      // mantém o que havia, sem apagar o histórico. Só some de verdade quando a conexão é removida nos Ajustes.
+      if (!list.some(a => a.type === 'CREDIT' || a.type === 'BANK')) {
+        const old = [...(data?.cards || []), ...(data?.banks || [])].filter(a => a.itemId === itemId);
+        if (old.length) {
+          for (const a of old) {
+            (a.type === 'bank' ? banks : cards).push(a);
+            tx.push(...prev.filter(t => t.cardId === a.id));
+            if (data?.bills?.[a.id]) bills[a.id] = data.bills[a.id];
+          }
+          kept.push(bank || old[0].bank || itemId.slice(0, 8) + '…');
+        }
+      }
       found.push(`${bank || itemId.slice(0, 8) + '…'} (${status || 'sem status'}): ` +
         (list.length ? list.map(a => `${a.name || 'conta'} [${a.type}${a.subtype ? '/' + a.subtype : ''}]`).join(', ') : 'nenhuma conta'));
       for (const a of list) {
@@ -1999,23 +2013,26 @@ async function sync(){
         // Uma vez só: parcelas ainda em andamento salvas antes de o app guardar o valor total da compra são buscadas de novo.
         const noTotal = isBank ? [] : mine.filter(t => t.instT > 1 && t.instN < t.instT && !('instTotal' in t) && t.date >= firstFrom);
         for (const t of noTotal) if (t.date < from) from = t.date;
-        const fetched = (await fetchTransactions(a.id, from, to)).map(x => normTx(x, a.id, isBank ? 'bank' : 'card'));
+        const raw = await fetchTransactions(a.id, from, to);
+        const fetched = raw.map(x => normTx(x, a.id, isBank ? 'bank' : 'card'));
         const ids = new Set(fetched.map(t => t.id));
-        const keep = mine.filter(t => (t.date < from || t.date > to) && !ids.has(t.id));
-        stale.push(...mine.filter(t => t.date >= from && t.date <= to && !ids.has(t.id)).map(t => t.id));
+        // Busca incompleta: guarda tudo o que já havia; só apaga o que sumiu quando a busca foi até o fim.
+        const keep = mine.filter(t => (!raw.complete || t.date < from || t.date > to) && !ids.has(t.id));
+        if (raw.complete) stale.push(...mine.filter(t => t.date >= from && t.date <= to && !ids.has(t.id)).map(t => t.id));
         tx.push(...keep, ...fetched);
         changed.push(...(cloudEmpty ? [...keep, ...fetched] : fetched));
-        if (!isBank) bills[a.id] = await fetchBills(a.id);
+        if (!isBank) bills[a.id] = (await fetchBills(a.id)) ?? data?.bills?.[a.id] ?? [];
       }
     }
+    // Nada veio de nenhuma conexão: não troca os dados salvos por uma lista vazia.
+    if (!cards.length && !banks.length) throw new Error('Nenhum cartão ou conta encontrado. Os dados salvos foram mantidos. O que veio de cada conexão: ' + found.join('; ') + '.');
     const cardIds = new Set([...cards, ...banks].map(c => c.id));
     stale.push(...prev.filter(t => !cardIds.has(t.cardId)).map(t => t.id));
     data = { cards, banks, tx, bills, syncedAt: new Date().toISOString() };
     store.set(K.cache, data);
     markNew();
     if (canSync()) { await saveCloudData(changed, [...new Set(stale)]); if (syncState.status === 'ok') cloudEmpty = false; }
-    lastError = '';
-    if (!cards.length && !banks.length) lastError = 'Nenhum cartão ou conta encontrado. O que veio de cada conexão: ' + found.join('; ') + '.';
+    lastError = kept.length ? `${kept.join(', ')}: a conexão não devolveu contas desta vez (o banco pode estar atualizando). Mantive os dados anteriores.` : '';
   } catch (e) {
     lastError = e.message || String(e);
   } finally {
@@ -4466,9 +4483,10 @@ document.addEventListener('submit', e => {
   else if (f.matches?.('form[data-onb="keys"]')) { e.preventDefault(); submitOnbKeys(f); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'addVal') document.querySelector('[data-action=addcat]')?.click(); });
-document.addEventListener('change', e => {
+function onChange(e){
   const el = e.target;
-  if (el.dataset.budget) {
+  if (el.dataset.action === 'markpaid') togglePaid(el.dataset.id, el.dataset.key);
+  else if (el.dataset.budget) {
     const v = num(el.value);
     if (v > 0) db.budgets[el.dataset.budget] = v; else delete db.budgets[el.dataset.budget];
     saveDb('budgets'); render();
@@ -4478,7 +4496,8 @@ document.addEventListener('change', e => {
   else if (el.id === 'incMode') { $('#incAuto').hidden = el.value !== 'auto'; $('#incManual').hidden = el.value === 'auto'; }
   else if (el.dataset.filter === 'card') { ui.card = el.value; render(); }
   else if (el.dataset.filter === 'cat' || el.dataset.filter === 'kind') { ui[el.dataset.filter] = el.value; $('#txList').innerHTML = txListHtml(context()); }
-});
+}
+document.addEventListener('change', onChange);
 document.addEventListener('toggle', e => { if (e.target.classList?.contains('nobud')) ui.showNoBud = e.target.open; }, true);
 document.addEventListener('input', e => {
   if (e.target.id === 'cardName') { previewCard(); return; }
