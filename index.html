@@ -643,6 +643,10 @@ select[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 4px col
 .hf-pace.ok{color:#C9F27B}
 .hf-pace.bad{color:#FF9AA8}
 .hf-first{font-weight:600;color:#fff}
+.hf-why{margin-top:6px;width:100%;max-width:440px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:8px 12px}
+.hf-why summary{cursor:pointer;font-size:.8rem;font-weight:600;color:rgba(255,255,255,.85);list-style-position:outside;margin-left:14px}
+.hf-why[open] summary{margin-bottom:4px}
+.hf-why .hf-c{font-size:.78rem}
 .hf-off>span:nth-child(2),.hf-off b{opacity:.5}
 .hf-off b{text-decoration:line-through}
 .hf-chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:rgba(255,255,255,.75);opacity:1}
@@ -2885,7 +2889,30 @@ function realCash(c, S, I){
 }
 // Dados da última atualização (mais de 15 min) sendo trocados pelos do banco agora: os valores ainda podem mudar.
 const staleNow = () => busy && !!data?.syncedAt && Date.now() - new Date(data.syncedAt).getTime() > 15 * 60 * 1000;
-function heroCash(P, S, I, R, stale){
+// Ponte entre "sobra da renda do mês" e "sobra (ou falta) na conta até o fim do mês". O cartão desloca os gastos:
+// a fatura que vence neste mês traz compras do mês anterior, e compras deste mês só vencem no próximo.
+// Linhas: sobra da renda − compras do mês anterior nas faturas do período + saldo do começo do mês
+// + compras deste mês que vencem depois ± o resto (parcelas, transferências, estornos) = sobra/falta na conta.
+// Parcelas ficam de fora das duas linhas do cartão: no orçamento elas já contam no mês da fatura.
+function cashBridge(c, S, I, R){
+  const ym = ui.month, st = finStart(ym), en = R.end;
+  const budget = I.total - S.fixedTotal - S.pendingTotal - S.varTotal;
+  const flow = allTx().filter(t => t.acct === 'bank' && t.date >= st && t.date <= today());
+  const startBal = R.bal - flow.reduce((s, t) => s + (t.kind === 'in' ? t.amount : -t.amount), 0);
+  let before = 0, later = 0;
+  const plain = t => t.kind === 'out' && !(t.instT > 1) && !t.ignored && !t.isPayment && !t.instCancelled;
+  for (const card of c.cards) {
+    const B = cardBills(card);
+    for (let k = addM(B.open, -2), n = 0; n < 6; k = addM(k, 1), n++) {
+      const due = B.official(k)?.due || billDates(k, card).due;
+      if (due >= st && due <= en) before += sum(B.inBill(k).filter(t => plain(t) && t.date < st));
+      else if (due > en) later += sum(B.inBill(k).filter(t => plain(t) && t.date >= st));
+    }
+  }
+  const other = R.cash - (budget - before + startBal + later);
+  return { budget, before, startBal, later, other, prev: addM(ym, -1), st, en };
+}
+function heroCash(P, S, I, R, stale, c){
   const ym = ui.month, endTxt = shortDate(R.end), v = R.cash, neg = v < 0;
   const daysLeft = Math.max(1, finDays(ym) - P.day + 1);
   const calc = (op, name, val, sub = '', cls = '') => `<div class="hf-c${cls ? ' ' + cls : ''}"><span>${op}</span><span>${name}${sub ? `<small>${sub}</small>` : ''}</span><b class="num">${val}</b></div>`;
@@ -2893,6 +2920,20 @@ function heroCash(P, S, I, R, stale){
   // Linha do mês: quanto já foi gasto da renda e para onde o ritmo leva
   const spent = S.fixedTotal + S.varTotal, endLeft = I.total - P.projection;
   const base = Math.max(I.total, spent + S.pendingTotal) || 1, w = x => Math.max(0, x / base * 100).toFixed(1);
+  // Por que a conta tem menos do que sobra da renda: aparece quando a diferença passa de R$ 100.
+  const Bg = c ? cashBridge(c, S, I, R) : null;
+  const why = Bg && Bg.budget - v >= 100 ? (() => {
+    const row = (op, label, val, cls = '') => `<div class="hf-c${cls ? ' ' + cls : ''}"><span>${op}</span><span>${label}</span><b class="num">${money(Math.abs(val))}</b></div>`;
+    const q = Bg.budget >= 0 && neg ? `Por que falta, se a renda de ${esc(mName(ym))} ainda tem ${money0(Bg.budget)}?` : `Por que a conta tem menos do que sobra da renda?`;
+    return `<details class="hf-why"${Bg.budget >= 0 && neg ? ' open' : ''}><summary>${q}</summary><div class="hf-calc">
+      ${row(Bg.budget < 0 ? '−' : '', Bg.budget < 0 ? `Renda de ${esc(mName(ym))} que já passou` : `Sobra da renda de ${esc(mName(ym))}`, Bg.budget)}
+      ${Bg.before >= 1 ? row('−', `Compras de ${esc(mName(Bg.prev))} nas faturas deste mês <small>gastas antes de ${shortDate(Bg.st)}, pagas com a renda de agora</small>`, Bg.before) : ''}
+      ${Math.abs(Bg.startBal) >= 1 ? row(Bg.startBal < 0 ? '−' : '+', Bg.startBal < 0 ? `O mês começou com a conta negativa <small>saldo em ${shortDate(Bg.st)}</small>` : `Saldo que já havia em ${shortDate(Bg.st)}`, Bg.startBal) : ''}
+      ${Bg.later >= 1 ? row('+', `Compras de ${esc(mName(ym))} que só vencem depois de ${shortDate(Bg.en)}`, Bg.later) : ''}
+      ${Math.abs(Bg.other) >= 1 ? row(Bg.other < 0 ? '−' : '+', `Outras diferenças <small>parcelas, transferências e estornos</small>`, Bg.other) : ''}
+      <div class="hf-c hf-total"><span>=</span><span>${neg ? 'Falta na conta' : 'Sobra na conta'}</span><b class="num">${neg ? '−' : ''}${money(Math.abs(v))}</b></div>
+    </div></details>`;
+  })() : '';
   const paidCk = x => `<label class="hf-chk"><input type="checkbox" data-action="markpaid" data-id="${esc(x.card.id)}" data-key="${esc(x.key)}"${x.paid ? ' checked' : ''}>${x.paid ? 'marcada como paga' : 'marcar como paga'}</label>`;
   return `<section class="hero cash">
     <div class="hero-main">
@@ -2902,6 +2943,7 @@ function heroCash(P, S, I, R, stale){
       <span class="hero-sub">${neg
         ? `O saldo das contas não cobre as faturas e contas fixas que vencem até ${esc(endTxt)}.`
         : `Depois de pagar as faturas e contas fixas até ${esc(endTxt)}. Dá cerca de <b>${money0(v / daysLeft)} por dia</b>.`}</span>
+      ${why}
     </div>
     <div class="hero-inc hf-cashbox${stale ? ' hf-old' : ''}">
       <div class="hf-calc">
@@ -2924,7 +2966,7 @@ function heroCash(P, S, I, R, stale){
 function heroFree(P, S, I, c){
   const stale = P.isCur && staleNow();
   const R0 = P.isCur ? realCash(c, S, I) : null;
-  if (R0) return heroCash(P, S, I, R0, stale);
+  if (R0) return heroCash(P, S, I, R0, stale, c);
   const ym = ui.month, isCur = P.isCur, end = finDays(ym), endTxt = shortDate(finEnd(ym));
   const fixedAll = S.fixedTotal + S.pendingTotal;
   const budgetLeft = I.total - fixedAll - S.varTotal;
