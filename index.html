@@ -2112,7 +2112,7 @@ function classifyAll(){
       if (da <= Math.max(1, o.amount * 0.005) && dd <= 10) rtPairs.push({ o: String(o.id), i: String(i.id), da: Math.round(da * 100), dd, k: o.date + '|' + o.id + '|' + i.id }); }
   rtPairs.sort((a, b) => a.da - b.da || a.dd - b.dd || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
   for (const p of rtPairs) if (!roundTrip.has(p.o) && !roundTrip.has(p.i)) { roundTrip.add(p.o); roundTrip.add(p.i); }
-  return raw.flatMap(t0 => {
+  const out = raw.flatMap(t0 => {
     const t = { ...t0 };
     if (t.inst && !t.instT) { const m = String(t.inst).match(/(\d+)\/(\d+)/); if (m) { t.instN = +m[1]; t.instT = +m[2]; } }
     t.key = normDesc(t.desc);
@@ -2142,6 +2142,29 @@ function classifyAll(){
       category: renamedCat(p.category), splitInfo: `${i + 1}/${o.split.length}`, isPayment: !!t0.isPayment || NOT_SPEND.includes(renamedCat(p.category)) }));
     return [t];
   });
+  markRefundedInstallments(out);
+  return out;
+}
+// Compra parcelada estornada: o cartão credita a parcela já cobrada ("Estorno de compra", mesmo valor) e cancela
+// as parcelas seguintes. A Pluggy ainda manda essas parcelas na fatura aberta; elas não são cobradas.
+// Cada estorno cancela uma compra só: a parcela de mesmo valor (até 10 centavos) cobrada até 60 dias antes, a mais próxima.
+function markRefundedInstallments(list){
+  const inst = list.filter(t => t.instT > 1 && t.kind === 'out' && t.acct !== 'bank' && t.cardId !== 'manual' && !t.isPayment);
+  if (!inst.length) return;
+  const refunds = list.filter(t => t.kind === 'in' && t.acct !== 'bank' && t.cardId !== 'manual' && !t.isPayment && !t.ignored &&
+    /\b(estorno|cancelamento|devolucao)\b/.test(t.key)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const used = new Set();
+  for (const r of refunds) {
+    const cand = inst.filter(t => t.cardId === r.cardId && Math.abs(t.amount - r.amount) <= 0.1 && t.date <= r.date && dayDiff(r.date, t.date) <= 60 && !used.has(t.key + '|' + t.instT + '|' + t.cardId + '|' + t.amount.toFixed(1)))
+      .sort((a, b) => a.date > b.date ? -1 : a.date < b.date ? 1 : 0);
+    const hit = cand[0]; if (!hit) continue;
+    used.add(hit.key + '|' + hit.instT + '|' + hit.cardId + '|' + hit.amount.toFixed(1));
+    for (const t of inst) {
+      if (t.cardId !== hit.cardId || t.key !== hit.key || t.instT !== hit.instT || !sameInstValue(t.amount, hit.amount)) continue;
+      t.instRefunded = true;
+      if (t.instN > hit.instN && !db.overrides[t.origId || t.id]) { t.ignored = true; t.instCancelled = true; }
+    }
+  }
 }
 const isSpend = t => t.kind === 'out' && !t.isPayment && !t.ignored;
 const isRefund = t => t.kind === 'in' && !t.isPayment && !t.ignored && t.cardId !== 'manual' && t.acct !== 'bank';
@@ -2351,16 +2374,20 @@ function monthPace(c, ym){
 }
 
 const installmentsAll = c => installments(c, true);
+const sameInstValue = (a, b) => Math.abs(a - b) <= Math.max(0.1, Math.min(a, b) * 0.01);
 function installments(c, keepAll = false){
-  const groups = {};
+  // Uma compra = mesma descrição, cartão e nº de parcelas, com valor igual a poucos centavos (o banco arredonda
+  // cada parcela de um jeito: 45,51 numa, 45,48 na outra). Fica a parcela mais recente de cada compra.
+  const byKey = {}, groups = [];
   for (const t of c.T) {
-    if (!(t.instT > 1) || t.kind !== 'out' || t.ignored || t.isPayment) continue;
-    const k = [t.key, t.cardId, t.instT, Math.round(t.amount)].join('|');
-    const g = groups[k];
-    if (!g || t.instN > g.instN) groups[k] = t;
+    if (!(t.instT > 1) || t.kind !== 'out' || t.ignored || t.isPayment || t.instRefunded) continue;
+    const list = byKey[[t.key, t.cardId, t.instT].join('|')] ||= [];
+    const g = list.find(x => sameInstValue(x.t.amount, t.amount));
+    if (!g) { const ng = { t }; list.push(ng); groups.push(ng); }
+    else if (t.instN > g.t.instN) g.t = t;
   }
   const calNow = ymOf(today());
-  return Object.values(groups).map(t => {
+  return groups.map(({ t }) => {
     // Tudo no mês do vencimento da fatura (como no app do banco), não no mês financeiro: com o mês começando
     // no dia 10, a fatura que vence em 9/1 é do mês financeiro de dezembro, e a parcela seguinte caía duas vezes em janeiro.
     const card = c.cardById?.[t.cardId] || c.card;
@@ -3394,7 +3421,8 @@ function memoBill(kind, card, fn){
 const cardBills = card => memoBill('B', card, () => cardBillsCalc(card));
 function cardBillsCalc(card){
   // "Ignorar nos totais" vale para a análise dos gastos; na fatura a compra continua, porque o banco cobra.
-  const all = allTx().filter(t => t.cardId === card.id && !t.isPayment);
+  // Parcela cancelada por estorno da compra (markRefundedInstallments) não é cobrada: sai da fatura.
+  const all = allTx().filter(t => t.cardId === card.id && !t.isPayment && !t.instCancelled);
   const open = billKeyFor(today(), card);
   const byBill = new Map(); for (const t of all) { const k = txBill(t, card); (byBill.get(k) || byBill.set(k, []).get(k)).push(t); }
   const inBill = k => (byBill.get(k) || []).slice();

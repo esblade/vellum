@@ -1041,3 +1041,28 @@ test('fatura anterior marcada como paga: não sobra dívida dela, mas o pagament
   const bal = app.run(`(() => { const B = cardBills(context().cards[0]); return B.balanceOf(B.open); })()`);
   assert.equal(Math.round(bal * 100) / 100, 3693.65);
 });
+
+test('parcela com centavos diferentes (45,51 → 45,48) é a mesma compra: não projeta a parcela de novo', () => {
+  // relógio dos testes: 3/12/2026; fatura aberta vence em janeiro
+  setCard({ close: '2027-01-02', due: '2027-01-09' }, [
+    { id: 'a1', cardId: 'c1', date: '2026-11-03', desc: 'Loja Exemplo 1/4', category: 'Compras', amount: 45.51, kind: 'out', instN: 1, instT: 4, billMonth: '2026-12' },
+    { id: 'a2', cardId: 'c1', date: '2026-12-04', desc: 'Loja Exemplo 2/4', category: 'Compras', amount: 45.48, kind: 'out', instN: 2, instT: 4 }
+  ]);
+  const r = plain(app.run(`(() => { const B = cardBills(context().cards[0]); return [B.totalOf('2027-01'), B.totalOf('2027-02'), B.totalOf('2027-03'), B.totalOf('2027-04')]; })()`));
+  assert.deepEqual(r.map(v => Math.round(v * 100) / 100), [45.48, 45.48, 45.48, 0]);
+});
+
+test('compra parcelada estornada: as parcelas seguintes não são cobradas nem projetadas', () => {
+  setCard({ close: '2027-01-02', due: '2027-01-09' }, [
+    { id: 'm1', cardId: 'c1', date: '2026-11-04', desc: 'Loja Exemplo 1/2', category: 'Compras', amount: 39.53, kind: 'out', instN: 1, instT: 2, billMonth: '2026-12' },
+    { id: 'est', cardId: 'c1', date: '2026-11-10', desc: 'Estorno de compra', category: 'Outros', amount: 39.53, kind: 'in', billMonth: '2026-12' },
+    { id: 'm2', cardId: 'c1', date: '2026-12-04', desc: 'Loja Exemplo 2/2', category: 'Compras', amount: 39.52, kind: 'out', instN: 2, instT: 2 },
+    // outra compra parcelada, sem estorno, continua normal
+    { id: 'o2', cardId: 'c1', date: '2026-12-05', desc: 'Outra Loja 2/3', category: 'Compras', amount: 39.52, kind: 'out', instN: 2, instT: 3 }
+  ]);
+  const r = plain(app.run(`(() => { const B = cardBills(context().cards[0]); return { dez: B.totalOf('2026-12'), jan: B.totalOf('2027-01'), fev: B.totalOf('2027-02') }; })()`));
+  assert.equal(Math.round(r.dez * 100) / 100, 0);       // 39,53 cobrados e estornados
+  assert.equal(Math.round(r.jan * 100) / 100, 39.52);   // só a parcela da outra loja
+  assert.equal(Math.round(r.fev * 100) / 100, 39.52);   // 3/3 da outra loja
+  assert.equal(app.run(`allTx().find(t => t.id === 'm2').ignored`), true);
+});
